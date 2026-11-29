@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago, mesesAbonoPrevio, esAbonoPrevio } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
 import { guardarTolerante } from '@/lib/guardarTolerante'
 
@@ -159,6 +159,35 @@ export function calcularEstadisticas(deudas, movimientos) {
   }).length
 
   return { activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, letrasPendientes: letrasPendientes.length, vencenProximo, mes, año }
+}
+
+// ─── Abono previo ─────────────────────────────────────────────────────────────
+/**
+ * Registra lo pagado ANTES de usar la app (no crea gasto: no sale de tus ingresos actuales).
+ * Si cubre `n` cuotas, se reparte en `n` pagos marcados en sus meses (desde la primera letra),
+ * para que esas letras cuenten como pagadas en el calendario, la tabla y "Letras este mes".
+ * Si no indica cuotas, se guarda como un único abono sin mes.
+ * @returns {Promise<{ movs: object[], error: object|null }>}
+ */
+async function registrarAbonoPrevio(deuda, monto, n, fecha, descripcion, movsExistentes = []) {
+  const desc = /^abono previo/i.test(descripcion || '')
+    ? descripcion
+    : `Abono previo (antes de usar la app)${descripcion ? ' · ' + descripcion : ''}`
+  const meses = mesesAbonoPrevio(deuda, movsExistentes, n)
+  const partes = meses.length || 1
+  const base = Math.floor((monto / partes) * 100) / 100
+  const movs = []
+  for (let i = 0; i < partes; i++) {
+    const importe = i === partes - 1 ? parseFloat((monto - base * (partes - 1)).toFixed(2)) : base
+    const { data, error } = await supabase.rpc('registrar_deuda_movimiento', {
+      p_deuda_id: deuda.id, p_tipo: 'pago',
+      p_descripcion: desc, p_monto: importe, p_fecha: fecha,
+      p_mes: meses[i]?.mes ?? null, p_año: meses[i]?.año ?? null,
+    })
+    if (error) return { movs, error }
+    movs.push(Array.isArray(data) ? data[0] : data)
+  }
+  return { movs, error: null }
 }
 
 // ─── Hook principal ───────────────────────────────────────────────────────────
@@ -356,9 +385,12 @@ export function useDeudas() {
     } else {
       // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
       const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : tipoSeleccionado === 'prestamo' ? formPrestamo : formCuota
-      const abono = Math.min(parseFloat(f.abono_previo) || 0, payload.pendiente || 0)
       let cuotasPrevias = Math.max(0, parseInt(f.cuotas_previas) || 0)
       if (payload.plazo_meses) cuotasPrevias = Math.min(cuotasPrevias, payload.plazo_meses)
+      // Si solo indicas las cuotas pagadas, el importe es cuota × cuotas
+      const abonoIndicado = parseFloat(String(f.abono_previo || '').replace(',', '.')) || 0
+      const abonoBase = abonoIndicado > 0 ? abonoIndicado : (cuotasPrevias > 0 ? (payload.cuota || 0) * cuotasPrevias : 0)
+      const abono = parseFloat(Math.min(abonoBase, payload.pendiente || 0).toFixed(2))
       if (abono > 0) {
         payload.pendiente = parseFloat(((payload.pendiente || 0) - abono).toFixed(2))
         payload.pagadas = cuotasPrevias
@@ -369,11 +401,9 @@ export function useDeudas() {
         { ...payload, orden: deudas.length }, columnasOpcionales(payload))
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
       if (abono > 0 && nueva?.id) {
-        await supabase.rpc('registrar_deuda_movimiento', {
-          p_deuda_id: nueva.id, p_tipo: 'pago',
-          p_descripcion: 'Abono previo (antes de usar la app)',
-          p_monto: abono, p_fecha: fechaHoy(), p_mes: null, p_año: null,
-        })
+        const { error: errAbono } = await registrarAbonoPrevio(
+          { ...payload, id: nueva.id, created_at: new Date().toISOString() }, abono, cuotasPrevias, fechaHoy())
+        if (errAbono) toast('La deuda se creó, pero no se pudo guardar el abono previo: ' + errAbono.message)
       }
     }
 
@@ -480,22 +510,31 @@ export function useDeudas() {
       mesMov = t.mes; añoMov = t.año
     }
 
-    const { data, error } = await supabase.rpc('registrar_deuda_movimiento', {
-      p_deuda_id: deudaId, p_tipo: formMov.tipo,
-      p_descripcion: formMov.descripcion, p_monto: monto,
-      p_fecha: formMov.fecha,
-      // Abono previo (antes de usar la app): sin mes → no cuenta como letra de ningún mes
-      p_mes: esPrevio ? null : mesMov,
-      p_año: esPrevio ? null : añoMov,
-    })
+    let data, error
+    if (esPrevio && deuda) {
+      // Abono previo: repartido en las cuotas que cubre, marcadas en sus meses (sin gasto)
+      const n = Math.max(0, parseInt(formMov.cuotasCubre) || 0)
+      const r = await registrarAbonoPrevio(
+        { ...deuda }, monto, deuda.plazo_meses ? Math.min(n, deuda.plazo_meses) : n,
+        formMov.fecha || fechaHoy(), formMov.descripcion, movimientos[deudaId] || [])
+      error = r.error; data = r.movs
+    } else {
+      const r = await supabase.rpc('registrar_deuda_movimiento', {
+        p_deuda_id: deudaId, p_tipo: formMov.tipo,
+        p_descripcion: formMov.descripcion, p_monto: monto,
+        p_fecha: formMov.fecha, p_mes: mesMov, p_año: añoMov,
+      })
+      error = r.error; data = r.data
+    }
     if (error) { setError(error.message); setSaving(false); return false }
 
     if (!error && deuda) {
       // 🔴 FIX: normalizamos data — la RPC puede devolver objeto o array
-      const movNuevo = Array.isArray(data) ? data[0] : data
+      const nuevos = Array.isArray(data) ? data.filter(Boolean) : [data]
+      const movNuevo = nuevos[0]
       const movId = movNuevo?.id || null
 
-      setMovimientos(prev => ({ ...prev, [deudaId]: [...(prev[deudaId] || []), movNuevo] }))
+      setMovimientos(prev => ({ ...prev, [deudaId]: [...(prev[deudaId] || []), ...nuevos] }))
 
       let nuevoPendiente = deuda.pendiente || 0
       let nuevosPagados = deuda.pagadas || 0
@@ -632,8 +671,9 @@ export function useDeudas() {
         deuda.monto || (nuevoPendiente + mov.monto),
         nuevoPendiente + mov.monto
       )
-      // Los abonos previos (sin mes) no cuentan como letra mensual
+      // Los abonos previos sin mes no cuentan como letra mensual
       if (mov.mes) nuevosPagados = Math.max(0, nuevosPagados - 1)
+      const previo = esAbonoPrevio(mov)
 
       // Buscar y eliminar el movimiento general vinculado
       const { data: movGeneralData } = await supabase
@@ -642,7 +682,7 @@ export function useDeudas() {
 
       if (movGeneralData?.[0]?.id) {
         await supabase.from('movimientos').delete().eq('id', movGeneralData[0].id)
-      } else if (mov.mes) {
+      } else if (mov.mes && !previo) {
         // Fallback (pagos antiguos sin vínculo): buscar UN gasto que coincida y borrarlo por id.
         // ⚠️ Antes se hacía delete().limit(1), pero el límite no aplica al borrar y podía
         // eliminar TODOS los gastos de esa deuda con el mismo importe.

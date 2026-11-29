@@ -151,7 +151,7 @@ export default function DeudasPage() {
 
   const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
   const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
-  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '' })
+  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
 
   const {
     deudas, movimientos, misTarjetas,
@@ -205,6 +205,39 @@ export default function DeudasPage() {
   function tasaAnualEfectiva(tasa, periodo) {
     const t = parseFloat(tasa) || 0
     return periodo === 'mensual' ? t * 12 : t
+  }
+
+  // Estimación para la vista previa del abono previo: { cuota, total } según el tipo de deuda
+  function estimarDeudaForm(tipo) {
+    const num = v => parseFloat(String(v ?? '').replace(',', '.')) || 0
+    if (tipo === 'tarjeta') {
+      const total = num(formTarjeta.monto_compra), n = parseInt(formTarjeta.num_cuotas) || 1
+      return { cuota: total / n, total }
+    }
+    if (tipo === 'prestamo') {
+      const capital = num(formPrestamo.capital), n = formPrestamo.plazo_libre ? 0 : (parseInt(formPrestamo.plazo_meses) || 0)
+      const tasa = formPrestamo.tiene_interes ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa) : 0
+      const cuota = num(formPrestamo.cuota_contrato) || (n ? calcularCuotaFrances(capital, tasa, n) : 0)
+      return { cuota, total: n ? cuota * n : capital }
+    }
+    const letra = num(formCuota.monto), n = parseInt(formCuota.num_cuotas) || 0
+    return { cuota: letra, total: n ? letra * n : letra }
+  }
+
+  function PreviewAbono({ tipo, form }) {
+    const { cuota, total } = estimarDeudaForm(tipo)
+    const n = parseInt(form.cuotas_previas) || 0
+    const abono = parseFloat(String(form.abono_previo || '').replace(',', '.')) || (n > 0 ? cuota * n : 0)
+    if (!(abono > 0) || !(total > 0)) {
+      return <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>Se descuenta de lo que debes, pero no se resta de tus ingresos de este mes.</p>
+    }
+    const resto = Math.max(0, total - abono)
+    return (
+      <p className="text-[10px] px-1" style={{ color: 'var(--text-secondary)' }}>
+        Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b>{n > 0 ? ` (${n} cuota${n > 1 ? 's' : ''})` : ''} · quedará pendiente <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(resto)}</b>
+        <span className="block" style={{ color: 'var(--text-muted)' }}>No se resta de tus ingresos de este mes.</span>
+      </p>
+    )
   }
 
   function abrirNueva() {
@@ -1392,6 +1425,7 @@ export default function DeudasPage() {
               {!editandoId && (
                 <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
                   <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
+                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="ff-label">Ya abonado</label>
@@ -1404,7 +1438,7 @@ export default function DeudasPage() {
                         value={formTarjeta.cuotas_previas} onChange={e => setFormTarjeta(p => ({ ...p, cuotas_previas: e.target.value }))} />
                     </div>
                   </div>
-                  <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>Se descuenta de lo que debes, pero no se resta de tus ingresos de este mes.</p>
+                  <PreviewAbono tipo="tarjeta" form={formTarjeta} />
                 </div>
               )}
               <div>
@@ -1672,6 +1706,7 @@ export default function DeudasPage() {
               {!editandoId && (
                 <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
                   <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
+                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="ff-label">Ya abonado</label>
@@ -1684,7 +1719,7 @@ export default function DeudasPage() {
                         value={formPrestamo.cuotas_previas} onChange={e => setFormPrestamo(p => ({ ...p, cuotas_previas: e.target.value }))} />
                     </div>
                   </div>
-                  <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>Se descuenta de lo que debes, pero no se resta de tus ingresos de este mes.</p>
+                  <PreviewAbono tipo="prestamo" form={formPrestamo} />
                 </div>
               )}
               <div>
@@ -1798,6 +1833,25 @@ export default function DeudasPage() {
                   </div>
                 )
               })()}
+              {!editandoId && (
+                <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
+                  <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
+                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="ff-label">Ya abonado</label>
+                      <input className="ff-input" type="number" step="0.01" min="0" placeholder="0.00"
+                        value={formCuota.abono_previo || ''} onChange={e => setFormCuota(p => ({ ...p, abono_previo: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label className="ff-label">Cuotas ya pagadas</label>
+                      <input className="ff-input" type="number" min="0" placeholder="0"
+                        value={formCuota.cuotas_previas || ''} onChange={e => setFormCuota(p => ({ ...p, cuotas_previas: e.target.value }))} />
+                    </div>
+                  </div>
+                  <PreviewAbono tipo="cuota" form={formCuota} />
+                </div>
+              )}
               <div>
                 <label className="ff-label">WhatsApp (opcional)</label>
                 <input className="ff-input" type="tel" placeholder="Ej: 573001234567"

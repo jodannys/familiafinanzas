@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import CustomSelect from '@/components/ui/CustomSelect'
 import MonthPicker from '@/components/temaCalendario/MonthPicker'
+import { esAbonoPrevio } from '@/lib/utils'
 
 const PERIODOS = [
   { v: 'mes', l: 'Este mes' },
@@ -182,7 +183,7 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
 
 function MovRow({ m, deuda, formatCurrency, onEliminar }) {
   const esPago = m.tipo === 'pago'
-  const esPrevio = esPago && !m.mes
+  const esPrevio = esAbonoPrevio(m)
   const color = esPago ? 'var(--accent-green)' : 'var(--accent-rose)'
   return (
     <div className="flex items-center gap-2 py-1">
@@ -196,7 +197,7 @@ function MovRow({ m, deuda, formatCurrency, onEliminar }) {
         </p>
         <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
           {formatFecha(m.fecha)}
-          {esPrevio ? ' · Abono previo (no afecta ingresos)' : m.mes ? ` · Letra ${pad(m.mes)}/${m.año}` : ''}
+          {m.mes ? ` · Letra ${pad(m.mes)}/${m.año}` : ''}{esPrevio ? ' · Abono previo (no afecta ingresos)' : ''}
         </p>
       </div>
       <span className="text-xs font-semibold flex-shrink-0" style={{ color }}>

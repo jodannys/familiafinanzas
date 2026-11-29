@@ -282,6 +282,32 @@ export function proximaLetra(d, movs = [], ref = new Date()) {
   return { fecha, dias, pagadaEsteMes, tocaEsteMes, corte, enVentana }
 }
 
+/** ¿Es un abono previo (pagado antes de usar la app, sin gasto asociado)? */
+export function esAbonoPrevio(m) {
+  return m?.tipo === 'pago' && (!m.mes || /^abono previo/i.test(m.descripcion || ''))
+}
+
+/**
+ * Meses (de la primera letra en adelante, saltando los ya pagados) que cubren
+ * `n` cuotas pagadas antes de usar la app.
+ * Si la deuda no tiene fecha de primer pago, se asumen los `n` meses anteriores al actual.
+ * @returns {{ mes: number, año: number }[]}
+ */
+export function mesesAbonoPrevio(d, movs = [], n, ref = new Date()) {
+  const out = []
+  if (!n || n <= 0) return out
+  const cur = ref.getFullYear() * 12 + ref.getMonth()
+  const { start, end } = rangoLetras(d)
+  let idx = d.fecha_primer_pago && Number.isFinite(start) ? start : cur - n
+  let guard = 0
+  while (out.length < n && idx <= end && guard++ < 240) {
+    const mes = (idx % 12) + 1, año = Math.floor(idx / 12)
+    if (!pagoEnMes(movs, mes, año)) out.push({ mes, año })
+    idx++
+  }
+  return out
+}
+
 /**
  * Mes/año de la letra que cubre un pago hecho en `fechaStr` (YYYY-MM-DD).
  * - Tarjetas con corte: la letra pendiente más próxima (pagar el 29 nov cubre la letra del 3 dic).
