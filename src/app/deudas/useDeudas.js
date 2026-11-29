@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
+import { guardarTolerante } from '@/lib/guardarTolerante'
 
 // ─── Helpers de cálculo (sin JSX, reutilizables) ─────────────────────────────
 
@@ -32,6 +33,14 @@ export const esFrances = (d) => d?.sistema_amortizacion === 'frances'
 export function baseTotalDeuda(d) {
   if (esFrances(d) && d.plazo_meses && d.cuota) return parseFloat((d.cuota * d.plazo_meses).toFixed(2))
   return d.capital || 0
+}
+
+// Columnas que se pueden omitir si falta la migración. sistema_amortizacion solo es
+// imprescindible en préstamos con interés (cambia cómo se calcula lo pendiente).
+function columnasOpcionales(payload) {
+  const cols = ['dia_corte', 'tae', 'comision_apertura']
+  if (!(payload.tasa > 0)) cols.push('sistema_amortizacion')
+  return cols
 }
 
 // Si la BD aún no tiene las columnas nuevas, damos un mensaje claro
@@ -183,7 +192,7 @@ export function useDeudas() {
       if (!activo) return
 
       setDeudas(deudasData || [])
-      setMisTarjetas(tarjetasData || [])
+      setMisTarjetas((tarjetasData || []).filter(t => t.tipo_tarjeta !== 'debito'))
 
       if ((deudasData || []).length) {
         const { data: movs, error: e3 } = await supabase
@@ -334,7 +343,8 @@ export function useDeudas() {
       if (payload.sistema_amortizacion && original && !esFrances(original) && !(payload.tasa > 0)) {
         delete payload.sistema_amortizacion
       }
-      const { error: err } = await supabase.from('deudas').update(payload).eq('id', editandoId)
+      const { error: err } = await guardarTolerante(
+        pl => supabase.from('deudas').update(pl).eq('id', editandoId), payload, columnasOpcionales(payload))
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
     } else {
       // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
@@ -347,8 +357,9 @@ export function useDeudas() {
         payload.pagadas = cuotasPrevias
         if (payload.pendiente <= 0) payload.estado = 'pagada'
       }
-      const { data: nueva, error: err } = await supabase.from('deudas')
-        .insert([{ ...payload, orden: deudas.length }]).select('id').single()
+      const { data: nueva, error: err } = await guardarTolerante(
+        pl => supabase.from('deudas').insert([pl]).select('id').single(),
+        { ...payload, orden: deudas.length }, columnasOpcionales(payload))
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
       if (abono > 0 && nueva?.id) {
         await supabase.rpc('registrar_deuda_movimiento', {

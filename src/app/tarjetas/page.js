@@ -13,10 +13,11 @@ import DatePicker from '@/components/temaCalendario/DatePicker'
 import SimuladorTarjeta from '@/components/tarjetas/SimuladorTarjeta'
 import { extractoTarjeta, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
 import { MODALIDADES } from '@/lib/tarjetas'
+import { guardarTolerante } from '@/lib/guardarTolerante'
 
 const FORM_VACIO = {
   nombre_tarjeta: '', banco: '', limite_credito: '',
-  dia_corte: '', dia_pago: '', estado: 'activa', color: '',
+  dia_corte: '', dia_pago: '', estado: 'activa', color: '', tipo_tarjeta: 'credito',
   modalidad_pago: 'total', cuota_fija: '', porcentaje_pago: '', pago_minimo: '', tin_aplazado: '', tae_aplazado: '',
 }
 
@@ -164,6 +165,7 @@ export default function TarjetasPage() {
         dia_pago: tarjeta.dia_pago?.toString() || '',
         estado: tarjeta.estado || 'activa',
         color: tarjeta.color || themeColors[0] || '',
+        tipo_tarjeta: tarjeta.tipo_tarjeta || 'credito',
         modalidad_pago: tarjeta.modalidad_pago || 'total',
         cuota_fija: tarjeta.cuota_fija?.toString() || '',
         porcentaje_pago: tarjeta.porcentaje_pago?.toString() || '',
@@ -197,12 +199,14 @@ export default function TarjetasPage() {
       return
     }
 
+    const esDebito = form.tipo_tarjeta === 'debito'
     const payload = {
       nombre_tarjeta: form.nombre_tarjeta,
       banco: form.banco,
-      limite_credito: parseFloat(form.limite_credito) || 0,
-      dia_corte: diaCorte,
-      dia_pago: diaPago,
+      tipo_tarjeta: esDebito ? 'debito' : 'credito',
+      limite_credito: esDebito ? 0 : (parseFloat(form.limite_credito) || 0),
+      dia_corte: esDebito ? null : diaCorte,
+      dia_pago: esDebito ? null : diaPago,
       estado: form.estado,
       color: form.color,
       modalidad_pago: form.modalidad_pago || 'total',
@@ -213,19 +217,24 @@ export default function TarjetasPage() {
       tae_aplazado: parseFloat(form.tae_aplazado) || null,
     }
 
-    const errorMigracion = (err) => /modalidad_pago|cuota_fija|porcentaje_pago|pago_minimo|tin_aplazado|tae_aplazado|dia_corte/.test(err?.message || '')
-      ? 'Falta aplicar la migración 20261130_tarjetas_corte_modalidad.sql en Supabase (SQL Editor).'
-      : (err?.message || 'Error al guardar la tarjeta')
+    // Columnas nuevas: si falta la migración, se guarda sin ellas en vez de fallar.
+    // Una tarjeta de débito sí necesita tipo_tarjeta (si no, se guardaría como crédito).
+    const opcionales = ['modalidad_pago', 'cuota_fija', 'porcentaje_pago', 'pago_minimo', 'tin_aplazado', 'tae_aplazado']
+    if (!esDebito) opcionales.push('tipo_tarjeta')
+    const errorMsg = (err) => /tipo_tarjeta/.test(err?.message || '')
+      ? 'Para tarjetas de débito falta aplicar la migración 20261201_tarjetas_debito.sql en Supabase (SQL Editor).'
+      : ('Error al guardar la tarjeta: ' + (err?.message || ''))
 
     if (editingId) {
-      const { error } = await supabase.from('perfiles_tarjetas').update(payload).eq('id', editingId)
-      if (error) { toast(errorMigracion(error)); setSaving(false); return }
+      const { error } = await guardarTolerante(
+        pl => supabase.from('perfiles_tarjetas').update(pl).eq('id', editingId), payload, opcionales)
+      if (error) { toast(errorMsg(error)); setSaving(false); return }
       // Las compras de esta tarjeta usan su corte y día de pago.
       // (Se omiten compras antiguas cuya fecha guardada ya era la de pago, para no moverlas un mes.)
       const yaEsFechaPago = (d) => diaCorte && diaPago && diaPago > diaCorte
         && d.fecha_primer_pago && parseInt(d.fecha_primer_pago.slice(8, 10)) === (d.dia_pago || diaPago) && !d.dia_corte
       const aActualizar = deudas.filter(d => d.perfil_tarjeta_id === editingId && d.estado !== 'pagada' && !yaEsFechaPago(d))
-      if (aActualizar.length) {
+      if (aActualizar.length && !esDebito) {
         await supabase.from('deudas')
           .update({ dia_corte: diaCorte, dia_pago: diaPago })
           .in('id', aActualizar.map(d => d.id))
@@ -234,14 +243,16 @@ export default function TarjetasPage() {
       setDeudas(prev => prev.map(d => ids.has(d.id) ? { ...d, dia_corte: diaCorte, dia_pago: diaPago } : d))
       setTarjetas(prev => prev.map(t => t.id === editingId ? { ...t, ...payload } : t))
     } else {
-      const { data, error } = await supabase.from('perfiles_tarjetas').insert([payload]).select()
-      if (error) { toast(errorMigracion(error)); setSaving(false); return }
+      const { data, error } = await guardarTolerante(
+        pl => supabase.from('perfiles_tarjetas').insert([pl]).select(), payload, opcionales)
+      if (error) { toast(errorMsg(error)); setSaving(false); return }
       if (data?.[0]) {
         setTarjetas(prev => [data[0], ...prev])
         setUsadoPorTarjeta(prev => ({ ...prev, [data[0].id]: 0 }))
       }
     }
 
+    toast(editingId ? 'Tarjeta actualizada' : 'Tarjeta creada', 'success')
     setSaving(false)
     closeModal()
   }
@@ -436,6 +447,7 @@ export default function TarjetasPage() {
             const deudasCard = deudas.filter(d => d.perfil_tarjeta_id === t.id)
             const extracto = calcularExtracto(t, deudasCard.filter(d => d.estado !== 'pagada'), movsPorDeuda)
             const modalidad = MODALIDADES.find(m => m.v === (t.modalidad_pago || 'total'))
+            const esDebito = t.tipo_tarjeta === 'debito'
 
             return (
               <Card key={t.id}
@@ -460,15 +472,28 @@ export default function TarjetasPage() {
                         style={{ color: 'var(--text-primary)' }}>{t.nombre_tarjeta}</h3>
                     </div>
                   </div>
-                  {t.estado === 'pausada' && (
+                  <div className="flex items-center gap-1">
                     <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                      style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
-                      Pausada
+                      style={{ background: `color-mix(in srgb, ${t.color} 12%, transparent)`, color: t.color }}>
+                      {esDebito ? 'Débito' : 'Crédito'}
                     </span>
-                  )}
+                    {t.estado === 'pausada' && (
+                      <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
+                        style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
+                        Pausada
+                      </span>
+                    )}
+                  </div>
                 </div>
 
+                {esDebito && (
+                  <p className="text-[10px] mb-3 px-1" style={{ color: 'var(--text-muted)' }}>
+                    El dinero sale directo de tu cuenta: no genera deuda. Registra sus compras como gasto con método «Débito».
+                  </p>
+                )}
+
                 {/* Barra de uso */}
+                {!esDebito && (<>
                 <div className="space-y-2 mb-4">
                   <div className="flex justify-between items-baseline">
                     <span className="text-[10px] font-semibold uppercase"
@@ -493,8 +518,10 @@ export default function TarjetasPage() {
                   )}
                 </div>
 
+                </>)}
+
                 {/* Extracto: periodo de corte y fecha límite */}
-                {extracto && (
+                {extracto && !esDebito && (
                   <div className="rounded-xl px-3 py-2.5 mb-3 space-y-1"
                     style={{
                       background: extracto.enVentana
@@ -530,7 +557,7 @@ export default function TarjetasPage() {
                     style={{ color: 'var(--text-secondary)' }}>
                     {t.dia_corte && <span>Corte: día {t.dia_corte}</span>}
                     {t.dia_pago && <span>Pago: día {t.dia_pago}</span>}
-                    {modalidad && <span style={{ color: 'var(--text-muted)' }}>{modalidad.l}{t.tin_aplazado ? ` · TIN ${t.tin_aplazado}%` : ''}</span>}
+                    {modalidad && !esDebito && <span style={{ color: 'var(--text-muted)' }}>{modalidad.l}{t.tin_aplazado ? ` · TIN ${t.tin_aplazado}%` : ''}</span>}
                   </div>
                   {isSelected && (
                     <div className="flex gap-1">
@@ -558,7 +585,7 @@ export default function TarjetasPage() {
                 </div>
 
                 {/* Historial de compras */}
-                {isSelected && (
+                {isSelected && !esDebito && (
                   <div className="mt-4 pt-4 space-y-2 max-h-72 overflow-y-auto custom-scroll pr-1"
                     style={{ borderTop: '1px solid var(--border-glass)' }}>
                     <p className="ff-label mb-2">Historial de compras</p>
@@ -656,7 +683,7 @@ export default function TarjetasPage() {
                     )}
                   </div>
                 )}
-                {isSelected && (
+                {isSelected && !esDebito && (
                   <SimuladorTarjeta
                     key={t.id + (t.modalidad_pago || '') + (t.tin_aplazado || '')}
                     tarjeta={t}
@@ -740,6 +767,26 @@ export default function TarjetasPage() {
       <Modal open={modal} onClose={closeModal} title={editingId ? 'Editar Tarjeta' : 'Nueva Tarjeta'}>
         <form onSubmit={handleSubmit} className="space-y-4">
 
+          {/* Tipo de tarjeta */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl" style={{ background: 'var(--bg-secondary)' }}>
+            {[{ v: 'credito', l: '💳 Crédito' }, { v: 'debito', l: '🏦 Débito' }].map(o => (
+              <button key={o.v} type="button" onClick={() => setForm(p => ({ ...p, tipo_tarjeta: o.v }))}
+                className="py-2.5 rounded-xl text-xs font-semibold transition-all"
+                style={{
+                  background: form.tipo_tarjeta === o.v ? 'var(--bg-card)' : 'transparent',
+                  color: form.tipo_tarjeta === o.v ? 'var(--text-primary)' : 'var(--text-muted)',
+                  boxShadow: form.tipo_tarjeta === o.v ? 'var(--shadow-sm)' : 'none',
+                }}>
+                {o.l}
+              </button>
+            ))}
+          </div>
+          {form.tipo_tarjeta === 'debito' && (
+            <p className="text-[10px] px-1 -mt-2" style={{ color: 'var(--text-muted)' }}>
+              Sin límite, corte ni intereses: las compras salen directo de tu cuenta.
+            </p>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="ff-label">Nom. Tarjeta</label>
@@ -755,6 +802,7 @@ export default function TarjetasPage() {
             </div>
           </div>
 
+          {form.tipo_tarjeta !== 'debito' && (<>
           <div>
             <label className="ff-label">Límite de crédito</label>
             <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00" required
@@ -842,6 +890,7 @@ export default function TarjetasPage() {
           <p className="text-[9px] px-1 -mt-2" style={{ color: 'var(--text-muted)' }}>
             Interés que cobra la tarjeta por lo que no pagas. Aunque pagues siempre el total, ponlo para poder simular.
           </p>
+          </>)}
 
           <div>
             <label className="ff-label">Color</label>

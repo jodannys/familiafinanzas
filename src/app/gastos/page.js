@@ -7,6 +7,7 @@ import { Plus, ArrowUpRight, ArrowDownRight, Search, Loader2, Trash2, CreditCard
 import { fechaHoy } from '@/lib/utils'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
+import { guardarTolerante } from '@/lib/guardarTolerante'
 import { getPresupuestoMes } from '@/lib/presupuesto'
 import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
@@ -131,10 +132,11 @@ export default function GastosPage() {
     supabase.from('metas').select('id, nombre, meta, actual, pct_mensual').then(({ data }) => { if (activo) setMetasData(data || []) })
     supabase.from('inversiones').select('id, nombre, capital, aporte, pct_mensual').then(({ data }) => { if (activo) setInversionesData(data || []) })
     supabase.from('deudas').select('id, nombre, pendiente, cuota, pagadas, tipo_deuda').eq('estado', 'activa').then(({ data }) => { if (activo) setDeudasData(data || []) })
-    supabase.from('perfiles_tarjetas').select('id, nombre_tarjeta, banco, color, dia_pago, dia_corte').eq('estado', 'activa')
+    supabase.from('perfiles_tarjetas').select('*').eq('estado', 'activa')
       .then(({ data }) => {
         if (!activo) return
-        setTarjetasData(data || [])
+        // Solo tarjetas de crédito (las de débito no generan deuda)
+        setTarjetasData((data || []).filter(t => t.tipo_tarjeta !== 'debito'))
       })
     supabase.from('deudas').select('id, nombre, perfil_tarjeta_id, pendiente, color').eq('tipo_deuda', 'tarjeta').eq('estado', 'activa')
       .then(({ data }) => {
@@ -259,7 +261,7 @@ export default function GastosPage() {
         const descTC = form.descripcion.trim() || subNombreTC || 'Compra con tarjeta';
         const cuotaMensual = parseFloat((monto / cuotas).toFixed(2));
 
-        const { error: errDeuda } = await supabase.from('deudas').insert([{
+        const { error: errDeuda } = await guardarTolerante(pl => supabase.from('deudas').insert([pl]), {
           tipo_deuda: 'tarjeta',
           tipo: 'debo',
           emoji: '💳',
@@ -280,7 +282,7 @@ export default function GastosPage() {
           color: tarjeta?.color || '#A44A3F',
           tasa: 0,
           tasa_interes: 0,
-        }]);
+        }, ['dia_corte']);
 
         if (errDeuda) throw errDeuda;
 

@@ -11,6 +11,7 @@ import Sidebar from '@/components/layout/Sidebar'
 import BottomNav from '@/components/layout/BottomNav'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { toast } from '@/lib/toast'
+import { guardarTolerante } from '@/lib/guardarTolerante'
 import { getPresupuestoMes } from '@/lib/presupuesto'
 import CustomSelect from '@/components/ui/CustomSelect'
 import { useQuien } from '@/lib/useQuien'
@@ -207,11 +208,13 @@ function handleCat(id) {
     }
     setLoadingPerf(true)
     supabase.from('perfiles_tarjetas')
-      .select('id,nombre_tarjeta,banco,color,dia_pago,dia_corte,limite_credito')
+      .select('*')
       .eq('estado', 'activa')
       .then(({ data }) => {
-        setPerfilesTarj(data || [])
-        if (data?.length === 1) setSelectedPerfil(data[0])
+        // Solo tarjetas de crédito (las de débito no generan deuda)
+        const credito = (data || []).filter(t => t.tipo_tarjeta !== 'debito')
+        setPerfilesTarj(credito)
+        if (credito.length === 1) setSelectedPerfil(credito[0])
       })
       .finally(() => setLoadingPerf(false))
   }, [metodoPago, tipo, cat])
@@ -278,7 +281,7 @@ function handleCat(id) {
 
     if (esTarjeta && selectedPerfil) {
       const cuotaMensual = parseFloat((valor / cuotas).toFixed(2))
-      const { error: tcError } = await supabase.from('deudas').insert([{
+      const { error: tcError } = await guardarTolerante(pl => supabase.from('deudas').insert([pl]), {
         tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳',
         nombre: descFinal, categoria: cat,
         capital: valor, monto: valor, pendiente: valor,
@@ -289,7 +292,7 @@ function handleCat(id) {
         fecha_primer_pago: fecha,
         ...(selectedPerfil.dia_corte ? { dia_corte: selectedPerfil.dia_corte } : {}),
         color: selectedPerfil.color || '#A44A3F', tasa: 0, tasa_interes: 0,
-      }])
+      }, ['dia_corte'])
       setSaving(false)
       if (tcError) { toast('Error al registrar la compra: ' + tcError.message); return }
       toast(`Compra registrada · ${cuotas === 1 ? 'Pago único' : `${cuotas}x de ${formatCurrency(cuotaMensual)}`}`, 'success')
