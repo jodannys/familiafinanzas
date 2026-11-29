@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { fechaHoy, diasHastaPago } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
 
 // ─── Helpers de cálculo (sin JSX, reutilizables) ─────────────────────────────
@@ -93,26 +93,22 @@ export function calcularEstadisticas(deudas, movimientos) {
   const totalDebo = deboActivas.reduce((s, d) => s + (d.pendiente || 0), 0)
   const totalMeDeben = meDebenActivas.reduce((s, d) => s + (d.pendiente || 0), 0)
 
-  const cuotasMes = deboActivas
-    .filter(d => {
-      if (!d.fecha_primer_pago) return true
-      const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
-      const base2 = new Date(d.fecha_primer_pago + 'T12:00:00')
-      const tm = base2.getMonth() + (d.pagadas || 0)
-      const ty = base2.getFullYear() + Math.floor(tm / 12)
-      const tmn = ((tm % 12) + 12) % 12
-      const ld = new Date(ty, tmn + 1, 0).getDate()
-      const proxPago = new Date(ty, tmn, Math.min(base2.getDate(), ld))
-      return proxPago.getMonth() === hoy.getMonth() && proxPago.getFullYear() === hoy.getFullYear()
-    })
-    .reduce((s, d) => s + (d.cuota || 0), 0)
+  // Letras del mes: lo programado para este mes (pagado + pendiente)
+  const deboTodas = deudas.filter(d => d.tipo !== 'medeben')
+  const pagadoMes = deboTodas.reduce((s, d) => s + (movimientos[d.id] || [])
+    .filter(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
+    .reduce((t, m) => t + (parseFloat(m.monto) || 0), 0), 0)
+  const letrasPendientes = deboActivas.filter(d =>
+    tieneLetraEnMes(d, año, mes - 1) && !pagoEnMes(movimientos[d.id], mes, año))
+  const pendienteMes = letrasPendientes.reduce((s, d) => s + Math.min(d.cuota || 0, d.pendiente || d.cuota || 0), 0)
+  const cuotasMes = pagadoMes + pendienteMes
 
   const vencenProximo = activas.filter(d => {
-    const dias = diasHastaPago(d)
+    const dias = diasHastaPago(d, movimientos[d.id])
     return dias !== null && dias <= 7
   }).length
 
-  return { activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben, cuotasMes, vencenProximo, mes, año }
+  return { activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, letrasPendientes: letrasPendientes.length, vencenProximo, mes, año }
 }
 
 // ─── Hook principal ───────────────────────────────────────────────────────────
@@ -276,8 +272,26 @@ export function useDeudas() {
       const { error: err } = await supabase.from('deudas').update(payload).eq('id', editandoId)
       if (err) { setError(err.message); setSaving(false); return false }
     } else {
-      const { error: err } = await supabase.from('deudas').insert([{ ...payload, orden: deudas.length }])
+      // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
+      const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : tipoSeleccionado === 'prestamo' ? formPrestamo : formCuota
+      const abono = Math.min(parseFloat(f.abono_previo) || 0, payload.pendiente || 0)
+      let cuotasPrevias = Math.max(0, parseInt(f.cuotas_previas) || 0)
+      if (payload.plazo_meses) cuotasPrevias = Math.min(cuotasPrevias, payload.plazo_meses)
+      if (abono > 0) {
+        payload.pendiente = parseFloat(((payload.pendiente || 0) - abono).toFixed(2))
+        payload.pagadas = cuotasPrevias
+        if (payload.pendiente <= 0) payload.estado = 'pagada'
+      }
+      const { data: nueva, error: err } = await supabase.from('deudas')
+        .insert([{ ...payload, orden: deudas.length }]).select('id').single()
       if (err) { setError(err.message); setSaving(false); return false }
+      if (abono > 0 && nueva?.id) {
+        await supabase.rpc('registrar_deuda_movimiento', {
+          p_deuda_id: nueva.id, p_tipo: 'pago',
+          p_descripcion: 'Abono previo (antes de usar la app)',
+          p_monto: abono, p_fecha: fechaHoy(), p_mes: null, p_año: null,
+        })
+      }
     }
 
     toast(editandoId ? 'Deuda actualizada' : 'Deuda registrada', 'success')
@@ -368,12 +382,32 @@ export function useDeudas() {
     setSaving(true)
     const monto = parseFloat(formMov.monto)
     const deuda = deudas.find(d => d.id === deudaId)
+    const esPrevio = formMov.tipo === 'pago' && !!formMov.previo
+
+    // Mes que cubre el pago: el de la fecha; si ese mes ya está pagado, es un
+    // pago adelantado y cubre el siguiente mes libre.
+    let mesMov = mes, añoMov = año
+    if (formMov.fecha) {
+      const [fy, fm] = formMov.fecha.split('-').map(Number)
+      mesMov = fm; añoMov = fy
+    }
+    if (formMov.tipo === 'pago' && !esPrevio) {
+      const movsD = movimientos[deudaId] || []
+      let guard = 0
+      while (pagoEnMes(movsD, mesMov, añoMov) && guard++ < 60) {
+        mesMov++; if (mesMov > 12) { mesMov = 1; añoMov++ }
+      }
+    }
 
     const { data, error } = await supabase.rpc('registrar_deuda_movimiento', {
       p_deuda_id: deudaId, p_tipo: formMov.tipo,
       p_descripcion: formMov.descripcion, p_monto: monto,
-      p_fecha: formMov.fecha, p_mes: mes, p_año: año,
+      p_fecha: formMov.fecha,
+      // Abono previo (antes de usar la app): sin mes → no cuenta como letra de ningún mes
+      p_mes: esPrevio ? null : mesMov,
+      p_año: esPrevio ? null : añoMov,
     })
+    if (error) { setError(error.message); setSaving(false); return false }
 
     if (!error && deuda) {
       // 🔴 FIX: normalizamos data — la RPC puede devolver objeto o array
@@ -387,8 +421,11 @@ export function useDeudas() {
 
       if (formMov.tipo === 'pago') {
         nuevoPendiente = Math.max(0, nuevoPendiente - monto)
-        nuevosPagados++
+        nuevosPagados += esPrevio ? Math.max(0, parseInt(formMov.cuotasCubre) || 0) : 1
+        if (deuda.plazo_meses) nuevosPagados = Math.min(nuevosPagados, deuda.plazo_meses)
 
+        // El abono previo NO se registra como gasto (no sale de tus ingresos actuales)
+        if (!esPrevio) {
         const tipoMov = deuda.tipo === 'medeben' ? 'ingreso' : 'egreso'
         await supabase.from('movimientos').insert([{
           tipo: tipoMov, categoria: 'deuda',
@@ -400,6 +437,7 @@ export function useDeudas() {
           // 🔴 FIX: usamos movId normalizado
           deuda_movimiento_id: movId,
         }])
+        }
 
         const { error: updateError } = await supabase.from('deudas').update({
           pendiente: nuevoPendiente,
@@ -424,7 +462,7 @@ export function useDeudas() {
 
       setDeudas(prev => prev.map(d => d.id === deudaId
         ? { ...d, pendiente: nuevoPendiente, pagadas: nuevosPagados, estado: nuevoPendiente <= 0 ? 'pagada' : 'activa' } : d))
-      toast('Pago registrado', 'success')
+      toast(esPrevio ? 'Abono previo registrado' : 'Pago registrado', 'success')
     }
     setSaving(false)
     return true
@@ -513,7 +551,8 @@ export function useDeudas() {
         deuda.monto || (nuevoPendiente + mov.monto),
         nuevoPendiente + mov.monto
       )
-      nuevosPagados = Math.max(0, nuevosPagados - 1)
+      // Los abonos previos (sin mes) no cuentan como letra mensual
+      if (mov.mes) nuevosPagados = Math.max(0, nuevosPagados - 1)
 
       // Buscar y eliminar el movimiento general vinculado
       const { data: movGeneralData } = await supabase

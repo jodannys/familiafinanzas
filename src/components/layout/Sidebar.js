@@ -8,6 +8,7 @@ import {
   CalendarDays, Home, Menu, Check, Users,
 } from 'lucide-react'
 import { supabase, signOut, getMisPermisos } from '@/lib/supabase'
+import { proximaLetra } from '@/lib/utils'
 import ConfirmLogoutModal from '@/components/ui/ConfirmLogoutModal'
 import { useTheme, getThemeColors, THEMES } from '@/lib/themes'
 import ProfilePanel from '@/components/ui/ProfilePanel'
@@ -54,14 +55,6 @@ const MENU_GROUPS = [
   },
 ]
 
-function diasHastaPago(diaPago) {
-  if (!diaPago) return null
-  const hoy = new Date().getDate()
-  if (diaPago >= hoy) return diaPago - hoy
-  const ultimo = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()
-  return (ultimo - hoy) + diaPago
-}
-
 export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -93,9 +86,15 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
 
   useEffect(() => {
     const fetchDeudas = () => {
-      supabase.from('deudas').select('dia_pago').eq('estado', 'activa').then(({ data }) => {
-        if (data) setDeudasAlert(data.some(d => {
-          const dias = diasHastaPago(d.dia_pago)
+      Promise.all([
+        supabase.from('deudas').select('*').eq('estado', 'activa'),
+        supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+      ]).then(([{ data }, { data: movs }]) => {
+        if (!data) return
+        const porDeuda = {}
+        ;(movs || []).forEach(m => { (porDeuda[m.deuda_id] ||= []).push(m) })
+        setDeudasAlert(data.some(d => {
+          const dias = proximaLetra(d, porDeuda[d.id] || [])?.dias ?? null
           return dias !== null && dias <= 7
         }))
       })

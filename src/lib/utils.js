@@ -147,33 +147,97 @@ export function calculateCompoundInterest({ principal, monthlyContribution, annu
  */
 export const fechaHoy = getFechaLocal
 
-/**
- * Calcula los días restantes hasta el próximo pago de una deuda
- * @param {Object} d - objeto deuda con dia_pago, plazo_meses, pagadas, fecha_primer_pago
- * @returns {number|null} días restantes o null si no aplica
- */
-export function diasHastaPago(d) {
-  if (!d?.dia_pago) return null
-  if (d.plazo_meses && (d.pagadas || 0) >= d.plazo_meses) return null
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
-  let fechaPago
+// ─── LETRAS / PRÓXIMO PAGO DE DEUDAS ───────────────────────────────────────
+//
+// El próximo pago se calcula según el CALENDARIO y los pagos registrados en
+// cada mes (deuda_movimientos.mes/año), no sumando "pagadas" a la fecha del
+// primer pago. Así, si no registraste meses anteriores (p. ej. antes de usar
+// la app), no aparecen "-60 días": como mucho, la letra del mes en curso
+// aparece vencida.
+
+/** Préstamo sin plazo fijo: no genera letras mensuales. */
+export function esDeudaLibre(d) {
+  return d?.tipo_deuda === 'prestamo' && !d?.plazo_meses
+}
+
+/** ¿Hay un pago registrado que cubra el mes indicado? (mes 1-12) */
+export function pagoEnMes(movs = [], mes, año) {
+  return (movs || []).some(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
+}
+
+function diaDePago(d) {
+  if (d.dia_pago) return parseInt(d.dia_pago)
+  if (d.fecha_primer_pago) return parseInt(d.fecha_primer_pago.split('-')[2])
+  return null
+}
+
+/** Rango de meses (índice año*12+mes0) en que la deuda tiene letra. */
+export function rangoLetras(d) {
+  const dia = diaDePago(d)
+  let start = -Infinity
   if (d.fecha_primer_pago) {
-    const base = new Date(d.fecha_primer_pago + 'T12:00:00')
-    const targetMonth = base.getMonth() + (d.pagadas || 0)
-    const targetYear = base.getFullYear() + Math.floor(targetMonth / 12)
-    const targetMonthNorm = ((targetMonth % 12) + 12) % 12
-    const lastDay = new Date(targetYear, targetMonthNorm + 1, 0).getDate()
-    fechaPago = new Date(targetYear, targetMonthNorm, Math.min(base.getDate(), lastDay))
-  } else {
-    const diaHoy = hoy.getDate()
-    const offsetMes = d.dia_pago < diaHoy ? 1 : 0
-    const targetYear = hoy.getFullYear() + (hoy.getMonth() + offsetMes > 11 ? 1 : 0)
-    const targetMonth = (hoy.getMonth() + offsetMes + 12) % 12
-    const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate()
-    fechaPago = new Date(targetYear, targetMonth, Math.min(d.dia_pago, lastDay))
+    const [y, m, dd] = d.fecha_primer_pago.split('-').map(Number)
+    start = y * 12 + (m - 1)
+    // Si la fecha base es posterior al día de pago (p.ej. compra el 20, pago el 5) → empieza el mes siguiente
+    if (d.dia_pago && dd > parseInt(d.dia_pago)) start += 1
+  } else if (d.created_at) {
+    const c = new Date(d.created_at)
+    start = c.getFullYear() * 12 + c.getMonth()
   }
-  fechaPago.setHours(0, 0, 0, 0)
-  return Math.ceil((fechaPago - hoy) / (1000 * 60 * 60 * 24))
+  const end = d.plazo_meses && Number.isFinite(start) ? start + d.plazo_meses - 1 : Infinity
+  return { start, end, dia }
+}
+
+/** ¿La deuda tiene letra programada en ese mes? (mes0 = 0-11) */
+export function tieneLetraEnMes(d, año, mes0) {
+  if (!d || esDeudaLibre(d)) return false
+  if (d.estado === 'pagada') return false
+  if (!(d.cuota > 0)) return false
+  const { start, end } = rangoLetras(d)
+  const idx = año * 12 + mes0
+  return idx >= start && idx <= end
+}
+
+/** Fecha (Date) de la letra en un mes dado, o null si no tiene día de pago. */
+export function fechaLetraEnMes(d, año, mes0) {
+  const dia = diaDePago(d)
+  if (!dia) return null
+  const lastDay = new Date(año, mes0 + 1, 0).getDate()
+  return new Date(año, mes0, Math.min(dia, lastDay))
+}
+
+/**
+ * Próxima letra pendiente de una deuda.
+ * @returns {{ fecha: Date|null, dias: number|null, pagadaEsteMes: boolean, tocaEsteMes: boolean } | null}
+ */
+export function proximaLetra(d, movs = [], ref = new Date()) {
+  if (!d || esDeudaLibre(d) || d.estado === 'pagada') return null
+  if (d.plazo_meses && (d.pagadas || 0) >= d.plazo_meses) return null
+  const hoy = new Date(ref); hoy.setHours(0, 0, 0, 0)
+  const cur = hoy.getFullYear() * 12 + hoy.getMonth()
+  const { start, end } = rangoLetras(d)
+  const tocaEsteMes = tieneLetraEnMes(d, hoy.getFullYear(), hoy.getMonth())
+  const pagadaEsteMes = pagoEnMes(movs, hoy.getMonth() + 1, hoy.getFullYear())
+
+  // Primer mes (desde el actual) sin pago registrado — los pagos adelantados lo empujan
+  let idx = Math.max(cur, start)
+  let guard = 0
+  while (idx <= end && pagoEnMes(movs, (idx % 12) + 1, Math.floor(idx / 12)) && guard++ < 120) idx++
+  if (idx > end) return { fecha: null, dias: null, pagadaEsteMes, tocaEsteMes }
+
+  const fecha = fechaLetraEnMes(d, Math.floor(idx / 12), idx % 12)
+  const dias = fecha ? Math.round((fecha - hoy) / 86400000) : null
+  return { fecha, dias, pagadaEsteMes, tocaEsteMes }
+}
+
+/**
+ * Días hasta el próximo pago (negativo = letra de este mes vencida).
+ * @param {Object} d - deuda
+ * @param {Array} movs - deuda_movimientos de esa deuda (para saber qué meses están pagados)
+ */
+export function diasHastaPago(d, movs = []) {
+  if (!d?.dia_pago && !d?.fecha_primer_pago) return null
+  return proximaLetra(d, movs)?.dias ?? null
 }
 
 // ─── CONFIGURACIONES Y OTROS ────────────────────────────────────────────────

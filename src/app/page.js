@@ -6,7 +6,7 @@ import {
   CheckCircle2, Info, XCircle, TriangleAlert, Gauge,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { getFlagEmoji, diasHastaPago } from '@/lib/utils'
+import { getFlagEmoji, proximaLetra } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { toast } from '@/lib/toast'
 import { FinanceChart } from '@/components/ui/FinanceChart'
@@ -275,6 +275,7 @@ export default function Dashboard() {
   const [movs, setMovs] = useState([])
   const [metas, setMetas] = useState([])
   const [deudas, setDeudas] = useState([])
+  const [deudaMovs, setDeudaMovs] = useState({})
   const [inversiones, setInversiones] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -301,6 +302,7 @@ export default function Dashboard() {
           { data: mt, error: e2 },
           { data: d, error: e3 },
           { data: inv, error: e4 },
+          { data: dmovs },
         ] = await Promise.all([
           supabase.from('movimientos').select('*')
             .gte('fecha', `${new Date().getFullYear()}-01-01`)
@@ -308,6 +310,7 @@ export default function Dashboard() {
           supabase.from('metas').select('*').order('created_at'),
           supabase.from('deudas').select('*').eq('estado', 'activa'),
           supabase.from('inversiones').select('*').order('created_at'),
+          supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
         ])
 
         // 🔴 FIX: capturar errores de Supabase que no lanzan excepción sino que
@@ -322,6 +325,9 @@ export default function Dashboard() {
         setMovs(m || [])
         setMetas(mt || [])
         setDeudas(d || [])
+        const grouped = {}
+        ;(dmovs || []).forEach(mv => { (grouped[mv.deuda_id] ||= []).push(mv) })
+        setDeudaMovs(grouped)
         setInversiones(inv || [])
       } catch (err) {
         if (!activo) return
@@ -401,12 +407,17 @@ export default function Dashboard() {
     movsMes.filter(m => m.tipo === 'egreso' && m.categoria === 'deuda' && m.deuda_id).map(m => m.deuda_id)
   ), [movsMes])
 
+  // Aviso de letras: usa los pagos registrados por mes (incluye pagos adelantados).
+  // Si la letra de este mes ya está pagada, el aviso desaparece.
   const alertas = useMemo(() =>
     deudas
-      .map(d => ({ ...d, dias: diasHastaPago(d) }))
-      .filter(d => d.dias !== null && d.dias <= 7 && !deudasPagadas.has(d.id))
+      .map(d => {
+        const prox = proximaLetra(d, deudaMovs[d.id] || [])
+        return { ...d, dias: prox?.dias ?? null }
+      })
+      .filter(d => d.dias !== null && d.dias <= 7 && !(d.dias < 0 && deudasPagadas.has(d.id)))
       .sort((a, b) => a.dias - b.dias)
-    , [deudas, deudasPagadas])
+    , [deudas, deudaMovs, deudasPagadas])
 
   const totalAhorro = useMemo(() => metas.reduce((s, m) => s + (m.actual || 0), 0), [metas])
   const totalInversiones = useMemo(() => inversiones.reduce((s, i) => s + (i.capital || 0), 0), [inversiones])
@@ -550,7 +561,9 @@ export default function Dashboard() {
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{d.nombre}</p>
                   <p style={{ fontSize: 10, color }}>
-                    {d.dias === 0 ? '¡Vence hoy!' : `Vence en ${d.dias} día${d.dias !== 1 ? 's' : ''}`}
+                    {d.dias < 0
+                      ? `Letra de este mes vencida hace ${-d.dias} día${d.dias !== -1 ? 's' : ''}`
+                      : d.dias === 0 ? '¡Vence hoy!' : `Vence en ${d.dias} día${d.dias !== 1 ? 's' : ''}`}
                   </p>
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 900, flexShrink: 0, color }}>{formatCurrency(d.cuota)}</span>

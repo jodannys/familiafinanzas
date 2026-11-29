@@ -11,6 +11,22 @@ import { toast } from '@/lib/toast'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import DatePicker from '@/components/temaCalendario/DatePicker'
+import { tieneLetraEnMes, fechaLetraEnMes, pagoEnMes } from '@/lib/utils'
+
+// Estado de una letra automática de deuda (pagada / vencida / pendiente)
+function EstadoLetra({ estado }) {
+  if (!estado || estado === 'pendiente') return null
+  const pagada = estado === 'pagada'
+  const color = pagada ? 'var(--accent-green)' : 'var(--accent-rose)'
+  return (
+    <span style={{
+      fontSize: 9, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+      background: `color-mix(in srgb, ${color} 12%, transparent)`, color,
+    }}>
+      {pagada ? '✓ Pagada' : 'Sin pagar'}
+    </span>
+  )
+}
 
 
 
@@ -94,6 +110,7 @@ export default function AgendaPage() {
   )
   const [notas, setNotas] = useState([])
   const [deudasData, setDeudasData] = useState([])
+  const [deudaMovs, setDeudaMovs] = useState({})
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editingNota, setEditingNota] = useState(null)
@@ -119,11 +136,18 @@ export default function AgendaPage() {
   }, [año, mes])
 
   async function cargarDeudas(activo = true) {
-    const { data: dd } = await supabase
-      .from('deudas')
-      .select('id,nombre,emoji,dia_pago,cuota,color,fecha_primer_pago,plazo_meses,created_at')
-      .eq('estado', 'activa')
-    if (activo) setDeudasData(dd || [])
+    const [{ data: dd }, { data: movs }] = await Promise.all([
+      supabase
+        .from('deudas')
+        .select('id,nombre,emoji,dia_pago,cuota,pendiente,color,fecha_primer_pago,plazo_meses,pagadas,tipo,tipo_deuda,estado,created_at')
+        .eq('estado', 'activa'),
+      supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+    ])
+    if (!activo) return
+    const grouped = {}
+    ;(movs || []).forEach(m => { (grouped[m.deuda_id] ||= []).push(m) })
+    setDeudasData(dd || [])
+    setDeudaMovs(grouped)
   }
 
   async function cargarNotas(activo = true) {
@@ -142,38 +166,25 @@ export default function AgendaPage() {
   // 🔴 FIX: eliminada función cargar() — era código muerto que recargaba deudas innecesariamente.
   // Para recargar notas tras guardar/eliminar, llamamos cargarNotas() directamente.
 
+  // Letras automáticas de deudas: mismo cálculo que en Deudas e Inicio.
+  // Se marcan como pagadas si hay un pago registrado que cubre ese mes.
   const eventosDeudas = (deudasData || []).flatMap(d => {
-    if (!d.dia_pago) return []
-
-    if (d.fecha_primer_pago) {
-      const [fpAño, fpMes] = d.fecha_primer_pago.split('-').map(Number)
-      const currentIdx = año * 12 + mes
-      const startIdx = fpAño * 12 + (fpMes - 1)
-      if (currentIdx < startIdx) return []
-      if (d.plazo_meses) {
-        const endIdx = startIdx + d.plazo_meses - 1
-        if (currentIdx > endIdx) return []
-      }
-    } else {
-      if (d.created_at) {
-        const creada = new Date(d.created_at)
-        const creadaIdx = creada.getFullYear() * 12 + creada.getMonth()
-        const currentIdx = año * 12 + mes
-        if (currentIdx < creadaIdx) return []
-      }
-    }
-
-    const diasMes = new Date(año, mes + 1, 0).getDate()
-    const dia = Math.min(d.dia_pago, diasMes)
+    if (!tieneLetraEnMes(d, año, mes)) return []
+    const f = fechaLetraEnMes(d, año, mes)
+    if (!f) return []
+    const fecha = toFechaStr(año, mes, f.getDate())
+    const pagada = pagoEnMes(deudaMovs[d.id], mes + 1, año)
+    const estado = pagada ? 'pagada' : fecha < hoyStr ? 'vencida' : 'pendiente'
     return [{
       id: `auto-${d.id}`,
-      fecha: toFechaStr(año, mes, dia),
+      fecha,
       titulo: `${d.emoji || '💳'} ${d.nombre}`,
       tipo: 'pago',
       color: d.color || 'var(--accent-rose)',
-      completado: false,
+      completado: pagada,
       _auto: true,
       _cuota: d.cuota,
+      _estado: estado,
     }]
   })
 
@@ -270,6 +281,7 @@ export default function AgendaPage() {
                 {formatCurrency(nota._cuota)}
               </span>
             )}
+            {nota._auto && <EstadoLetra estado={nota._estado} />}
           </div>
         </div>
         {!nota._auto && (
@@ -599,6 +611,7 @@ export default function AgendaPage() {
                                   {formatCurrency(nota._cuota)}
                                 </span>
                               )}
+                              {nota._auto && <EstadoLetra estado={nota._estado} />}
                             </div>
                           </div>
                           {!nota._auto && (
