@@ -12,6 +12,7 @@ import BottomNav from '@/components/layout/BottomNav'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { toast } from '@/lib/toast'
 import { guardarTolerante } from '@/lib/guardarTolerante'
+import { ajustarMesLetra } from '@/lib/movimientos'
 import { getPresupuestoMes } from '@/lib/presupuesto'
 import CustomSelect from '@/components/ui/CustomSelect'
 import { useQuien } from '@/lib/useQuien'
@@ -276,7 +277,6 @@ function handleCat(id) {
       toast(`El monto supera el pendiente (${formatCurrency(selectedItem.pendiente)})`, 'warning'); return
     }
     setSaving(true)
-    const [fechaYear, fechaMes] = fecha.split('-').map(Number)
     const descFinal = desc.trim() || (selectedItem ? selectedItem.nombre : catLabel)
 
     if (esTarjeta && selectedPerfil) {
@@ -299,41 +299,26 @@ function handleCat(id) {
       onClose(); window.dispatchEvent(new Event('ff:movimiento-guardado')); return
     }
 
-    const { data: movData, error } = await supabase.from('movimientos').insert([{
-      tipo, monto: valor, descripcion: descFinal,
-      categoria: tipo === 'ingreso' ? 'ingreso' : catFinal,
-      fecha,
-      metodo_pago: tipo === 'egreso' ? metodoPago : 'transferencia',
-      quien,
-      ...(selectedSubcat && { subcategoria_id: selectedSubcat.id }),
-      ...(tipo === 'egreso' && catFinal === 'deuda' && selectedItem && { deuda_id: selectedItem.id }),
-    }]).select()
+    // RPC atómica (igual que en Gastos): inserta el movimiento y actualiza meta / inversión / deuda
+    // en el servidor, en una sola transacción y sin usar saldos guardados en pantalla.
+    const esDeuda = tipo === 'egreso' && catFinal === 'deuda' && selectedItem
+    const { data: rpcData, error } = await supabase.rpc('registrar_movimiento', {
+      p_tipo: tipo,
+      p_monto: valor,
+      p_descripcion: descFinal,
+      p_categoria: tipo === 'ingreso' ? 'ingreso' : catFinal,
+      p_fecha: fecha,
+      p_quien: quien,
+      p_metodo_pago: tipo === 'egreso' ? metodoPago : 'transferencia',
+      p_meta_id: tipo === 'egreso' && catFinal === 'ahorro' && selectedItem ? selectedItem.id : null,
+      p_inversion_id: tipo === 'egreso' && catFinal === 'inversion' && selectedItem ? selectedItem.id : null,
+      p_deuda_id: esDeuda ? selectedItem.id : null,
+      p_subcategoria_id: selectedSubcat?.id || null,
+    })
     if (error) { toast('Error: ' + error.message); setSaving(false); return }
-
-    if (tipo === 'egreso' && selectedItem) {
-      if (catFinal === 'ahorro') {
-        const { error: e } = await supabase.from('metas').update({ actual: (selectedItem.actual || 0) + valor }).eq('id', selectedItem.id)
-        if (e) { toast('Error al actualizar la meta: ' + e.message); setSaving(false); return }
-      } else if (catFinal === 'inversion') {
-        const { error: e } = await supabase.from('inversiones').update({ capital: (selectedItem.capital || 0) + valor }).eq('id', selectedItem.id)
-        if (e) { toast('Error al actualizar la inversión: ' + e.message); setSaving(false); return }
-      } else if (catFinal === 'deuda') {
-        const { data: dmData, error: dmErr } = await supabase.rpc('registrar_deuda_movimiento', {
-          p_deuda_id: selectedItem.id, p_tipo: 'pago',
-          p_descripcion: descFinal || `Pago ${selectedItem.nombre}`,
-          p_monto: valor, p_fecha: fecha, p_mes: fechaMes, p_año: fechaYear,
-        })
-        if (dmErr) { toast('Error al registrar el pago: ' + dmErr.message); setSaving(false); return }
-        if (dmData?.id && movData?.[0]?.id) {
-          await supabase.from('movimientos').update({ deuda_movimiento_id: dmData.id }).eq('id', movData[0].id)
-        }
-        const nuevoPendiente = Math.max(0, parseFloat(selectedItem.pendiente || 0) - valor)
-        const { error: deudaErr } = await supabase.from('deudas').update({
-          pendiente: nuevoPendiente, pagadas: (selectedItem.pagadas || 0) + 1,
-          estado: nuevoPendiente <= 0 ? 'pagada' : 'activa',
-        }).eq('id', selectedItem.id)
-        if (deudaErr) { toast('Error al actualizar la deuda: ' + deudaErr.message); setSaving(false); return }
-      }
+    if (esDeuda) {
+      const dmId = Array.isArray(rpcData) ? rpcData?.[0]?.dm_id : rpcData?.dm_id
+      await ajustarMesLetra(selectedItem.id, dmId, fecha)
     }
 
     toast(tipo === 'ingreso' ? 'Ingreso registrado' : 'Gasto registrado', 'success')

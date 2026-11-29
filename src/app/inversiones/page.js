@@ -448,7 +448,7 @@ export default function InversionesPage() {
   }
 
   function handleDelete(id) {
-    showConfirm('¿Eliminar esta cartera?', async () => {
+    showConfirm('¿Eliminar esta cartera? También se borrarán sus aportes registrados en Gastos.', async () => {
       setSaving(true)
       setError(null)
 

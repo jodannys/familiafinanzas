@@ -318,10 +318,17 @@ export function useDeudas() {
         setSaving(false)
         return 'cerrar'
       }
+      const numCuotas = parseInt(f.num_cuotas) > 0 ? parseInt(f.num_cuotas) : null
+      const totalCuotas = numCuotas ? parseFloat((monto * numCuotas).toFixed(2)) : monto
       payload = {
         tipo_deuda: 'cuota', tipo: f.tipo, emoji: f.emoji, nombre: f.nombre,
         descripcion: f.descripcion || null,
-        categoria: f.categoria, cuota: monto, monto, capital: monto, pendiente: monto,
+        categoria: f.categoria,
+        // Nº de cuotas lo indica el usuario; vacío = pago único
+        cuota: monto,
+        plazo_meses: numCuotas,
+        monto: totalCuotas, capital: totalCuotas, pendiente: totalCuotas,
+        fecha_primer_pago: f.fecha_primer_pago || null,
         dia_pago: parseInt(f.dia_pago) || null, color: f.color,
         estado: 'activa', pagadas: 0, tasa: 0, tasa_interes: 0,
         telefono: f.telefono || null,
@@ -635,13 +642,21 @@ export function useDeudas() {
 
       if (movGeneralData?.[0]?.id) {
         await supabase.from('movimientos').delete().eq('id', movGeneralData[0].id)
-      } else {
-        // Fallback: buscar por coincidencia de campos
-        await supabase.from('movimientos').delete()
+      } else if (mov.mes) {
+        // Fallback (pagos antiguos sin vínculo): buscar UN gasto que coincida y borrarlo por id.
+        // ⚠️ Antes se hacía delete().limit(1), pero el límite no aplica al borrar y podía
+        // eliminar TODOS los gastos de esa deuda con el mismo importe.
+        // Los abonos previos (sin mes) nunca crearon gasto, así que no se busca nada.
+        let q = supabase.from('movimientos').select('id')
           .eq('categoria', 'deuda')
           .eq('monto', mov.monto)
           .eq('deuda_id', mov.deuda_id)
-          .limit(1)
+          .is('deuda_movimiento_id', null)
+        if (mov.fecha) q = q.eq('fecha', mov.fecha)
+        const { data: candidatos } = await q.limit(1)
+        if (candidatos?.[0]?.id) {
+          await supabase.from('movimientos').delete().eq('id', candidatos[0].id)
+        }
       }
 
       const { error } = await supabase.from('deuda_movimientos').delete().eq('id', mov.id)
@@ -658,10 +673,14 @@ export function useDeudas() {
   }
 
   async function eliminarDeuda(id, { cardActiva, setCardActiva, expandido, setExpandido, tablaVisible, setTablaVisible, showConfirm }) {
-    showConfirm('¿Estás seguro de eliminar esta deuda y todos sus registros asociados?', async () => {
+    showConfirm('¿Eliminar esta deuda? Los pagos que ya hiciste se mantienen en tus gastos.', async () => {
       setSaving(true)
       try {
-        await supabase.from('movimientos').delete().eq('deuda_id', id)
+        // Los gastos reales (cuotas pagadas) NO se borran: es dinero que salió de verdad
+        // y borrarlos descuadraría los meses anteriores. Solo se desvinculan de la deuda.
+        const { error: err0 } = await supabase.from('movimientos')
+          .update({ deuda_id: null, deuda_movimiento_id: null }).eq('deuda_id', id)
+        if (err0) throw new Error('Error al desvincular los pagos: ' + err0.message)
         const { error: err1 } = await supabase.from('deuda_movimientos').delete().eq('deuda_id', id)
         if (err1) throw new Error('Error al borrar movimientos de deuda: ' + err1.message)
         const { error: err2 } = await supabase.from('deudas').delete().eq('id', id)

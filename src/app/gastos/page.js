@@ -8,6 +8,7 @@ import { fechaHoy } from '@/lib/utils'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { guardarTolerante } from '@/lib/guardarTolerante'
+import { ajustarMesLetra } from '@/lib/movimientos'
 import { getPresupuestoMes } from '@/lib/presupuesto'
 import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
@@ -332,6 +333,11 @@ export default function GastosPage() {
       });
 
       if (errRpc) throw errRpc;
+      // La RPC usa el mes de la fecha; corregimos si es pago adelantado o tarjeta con corte
+      if (deudaId) {
+        const dmId = Array.isArray(rpcData) ? rpcData?.[0]?.dm_id : rpcData?.dm_id;
+        await ajustarMesLetra(deudaId, dmId, form.fecha);
+      }
 
       // ── 4. ACTUALIZAR ESTADO LOCAL ────────────────────────────────────────────
       const movId = Array.isArray(rpcData) ? rpcData?.[0]?.mov_id : rpcData?.mov_id;

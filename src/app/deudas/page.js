@@ -151,7 +151,7 @@ export default function DeudasPage() {
 
   const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
   const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
-  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', dia_pago: '', color: defaultColor(), telefono: '' })
+  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '' })
 
   const {
     deudas, movimientos, misTarjetas,
@@ -256,6 +256,8 @@ export default function DeudasPage() {
         tipo_deuda: 'cuota', tipo: tipoDeudor, emoji: d.emoji || '📅', nombre: d.nombre || '',
         descripcion: d.descripcion || '',
         categoria: d.categoria || 'deseo', monto: d.cuota?.toString() || '',
+        num_cuotas: d.plazo_meses ? d.plazo_meses.toString() : '',
+        fecha_primer_pago: d.fecha_primer_pago || '',
         dia_pago: d.dia_pago?.toString() || '', color: c, telefono: d.telefono || '',
       })
     }
@@ -1765,6 +1767,37 @@ export default function DeudasPage() {
                     value={formCuota.dia_pago} onChange={e => setFormCuota(p => ({ ...p, dia_pago: e.target.value }))} />
                 </div>
               </div>
+              {/* Duración: la pone el usuario (Klarna 3 / 6 / 12 meses, etc.) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="ff-label">Nº de cuotas</label>
+                  <input className="ff-input" type="number" min="1" step="1" placeholder="Ej: 3" autoComplete="off"
+                    value={formCuota.num_cuotas} onChange={e => setFormCuota(p => ({ ...p, num_cuotas: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="ff-label">Primer pago</label>
+                  <DatePicker
+                    value={formCuota.fecha_primer_pago}
+                    onChange={date => setFormCuota(p => ({ ...p, fecha_primer_pago: date }))}
+                    placeholder="Fecha"
+                  />
+                </div>
+              </div>
+              {(() => {
+                const letra = parseFloat(formCuota.monto) || 0
+                const n = parseInt(formCuota.num_cuotas) || 0
+                return (
+                  <div className="px-3 py-2 rounded-xl text-[10px]"
+                    style={{ background: 'color-mix(in srgb, var(--accent-terra) 8%, transparent)', color: 'var(--text-secondary)' }}>
+                    {n > 0 && letra > 0
+                      ? <><b>{n} cuotas de {formatCurrency(letra)}</b> · total <b>{formatCurrency(letra * n)}</b></>
+                      : 'Deja «Nº de cuotas» vacío si es un pago único.'}
+                    <span className="block mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      ¿Tiene intereses (TIN/TAE)? Mejor créala como <b>Préstamo</b> con «Cuota del contrato».
+                    </span>
+                  </div>
+                )
+              })()}
               <div>
                 <label className="ff-label">WhatsApp (opcional)</label>
                 <input className="ff-input" type="tel" placeholder="Ej: 573001234567"
