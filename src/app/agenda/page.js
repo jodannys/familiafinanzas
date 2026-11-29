@@ -139,7 +139,7 @@ export default function AgendaPage() {
     const [{ data: dd }, { data: movs }] = await Promise.all([
       supabase
         .from('deudas')
-        .select('id,nombre,emoji,dia_pago,cuota,pendiente,color,fecha_primer_pago,plazo_meses,pagadas,tipo,tipo_deuda,estado,created_at')
+        .select('*')
         .eq('estado', 'activa'),
       supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
     ])

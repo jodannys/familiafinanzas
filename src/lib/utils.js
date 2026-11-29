@@ -178,8 +178,17 @@ export function rangoLetras(d) {
   if (d.fecha_primer_pago) {
     const [y, m, dd] = d.fecha_primer_pago.split('-').map(Number)
     start = y * 12 + (m - 1)
-    // Si la fecha base es posterior al día de pago (p.ej. compra el 20, pago el 5) → empieza el mes siguiente
-    if (d.dia_pago && dd > parseInt(d.dia_pago)) start += 1
+    if (d.dia_corte && d.dia_pago) {
+      // Tarjeta con corte: la compra entra en el extracto del próximo corte
+      // y se paga en el siguiente día de pago tras ese corte.
+      // Ej. corte 23 / pago 3: compra 20 nov → corte 23 nov → paga 3 dic; compra 25 nov → corte 23 dic → paga 3 ene
+      const corte = parseInt(d.dia_corte), pago = parseInt(d.dia_pago)
+      if (dd > corte) start += 1
+      if (pago <= corte) start += 1
+    } else if (d.dia_pago && dd > parseInt(d.dia_pago)) {
+      // Si la fecha base es posterior al día de pago (p.ej. compra el 20, pago el 5) → empieza el mes siguiente
+      start += 1
+    }
   } else if (d.created_at) {
     const c = new Date(d.created_at)
     start = c.getFullYear() * 12 + c.getMonth()
@@ -206,9 +215,50 @@ export function fechaLetraEnMes(d, año, mes0) {
   return new Date(año, mes0, Math.min(dia, lastDay))
 }
 
+function fechaDia(año, mes0, dia) {
+  const lastDay = new Date(año, mes0 + 1, 0).getDate()
+  return new Date(año, mes0, Math.min(dia, lastDay))
+}
+
+/** Fecha de corte del extracto que se paga en `fechaPago` (o null si no hay corte). */
+export function corteDeLetra(diaCorte, diaPago, fechaPago) {
+  if (!diaCorte || !diaPago || !fechaPago) return null
+  const c = parseInt(diaCorte), p = parseInt(diaPago)
+  const mes0 = fechaPago.getMonth() - (p <= c ? 1 : 0)
+  return fechaDia(fechaPago.getFullYear(), mes0, c)
+}
+
+/**
+ * Extracto de una tarjeta con corte y pago.
+ * Devuelve el extracto pendiente de pago (si hoy está entre corte y fecha límite)
+ * o, si no, el extracto en curso (acumulando compras hasta el próximo corte).
+ * @returns {{ inicio: Date, corte: Date, limite: Date, enVentana: boolean, diasLimite: number, diasCorte: number } | null}
+ */
+export function extractoTarjeta(diaCorte, diaPago, ref = new Date()) {
+  const c = parseInt(diaCorte), p = parseInt(diaPago)
+  if (!c || !p) return null
+  const hoy = new Date(ref); hoy.setHours(0, 0, 0, 0)
+  const limiteDe = (corte) => fechaDia(corte.getFullYear(), corte.getMonth() + (p <= c ? 1 : 0), p)
+  const corteMes = (y, m0) => fechaDia(y, m0, c)
+  let ultimoCorte = corteMes(hoy.getFullYear(), hoy.getMonth())
+  if (hoy < ultimoCorte) ultimoCorte = corteMes(hoy.getFullYear(), hoy.getMonth() - 1)
+  const dias = (f) => Math.round((f - hoy) / 86400000)
+
+  let corte = ultimoCorte, enVentana = true
+  if (hoy > limiteDe(ultimoCorte)) {
+    corte = corteMes(ultimoCorte.getFullYear(), ultimoCorte.getMonth() + 1)
+    enVentana = false
+  }
+  const prev = corteMes(corte.getFullYear(), corte.getMonth() - 1)
+  const inicio = new Date(prev); inicio.setDate(inicio.getDate() + 1)
+  const limite = limiteDe(corte)
+  return { inicio, corte, limite, enVentana, diasLimite: dias(limite), diasCorte: dias(corte) }
+}
+
 /**
  * Próxima letra pendiente de una deuda.
- * @returns {{ fecha: Date|null, dias: number|null, pagadaEsteMes: boolean, tocaEsteMes: boolean } | null}
+ * `enVentana`: tarjeta con corte cuyo extracto ya está calculado (entre corte y fecha límite).
+ * @returns {{ fecha: Date|null, dias: number|null, pagadaEsteMes: boolean, tocaEsteMes: boolean, corte: Date|null, enVentana: boolean } | null}
  */
 export function proximaLetra(d, movs = [], ref = new Date()) {
   if (!d || esDeudaLibre(d) || d.estado === 'pagada') return null
@@ -223,11 +273,29 @@ export function proximaLetra(d, movs = [], ref = new Date()) {
   let idx = Math.max(cur, start)
   let guard = 0
   while (idx <= end && pagoEnMes(movs, (idx % 12) + 1, Math.floor(idx / 12)) && guard++ < 120) idx++
-  if (idx > end) return { fecha: null, dias: null, pagadaEsteMes, tocaEsteMes }
+  if (idx > end) return { fecha: null, dias: null, pagadaEsteMes, tocaEsteMes, corte: null, enVentana: false }
 
   const fecha = fechaLetraEnMes(d, Math.floor(idx / 12), idx % 12)
   const dias = fecha ? Math.round((fecha - hoy) / 86400000) : null
-  return { fecha, dias, pagadaEsteMes, tocaEsteMes }
+  const corte = corteDeLetra(d.dia_corte, d.dia_pago, fecha)
+  const enVentana = !!corte && hoy >= corte
+  return { fecha, dias, pagadaEsteMes, tocaEsteMes, corte, enVentana }
+}
+
+/**
+ * Mes/año de la letra que cubre un pago hecho en `fechaStr` (YYYY-MM-DD).
+ * - Tarjetas con corte: la letra pendiente más próxima (pagar el 29 nov cubre la letra del 3 dic).
+ * - Resto: el mes de la fecha; si ya está pagado, es un pago adelantado → siguiente mes libre.
+ */
+export function mesQueCubrePago(d, movs = [], fechaStr) {
+  const [fy, fm, fd] = (fechaStr || getFechaLocal()).split('-').map(Number)
+  if (d?.dia_corte && d?.dia_pago) {
+    const prox = proximaLetra(d, movs, new Date(fy, fm - 1, fd))
+    if (prox?.fecha) return { mes: prox.fecha.getMonth() + 1, año: prox.fecha.getFullYear() }
+  }
+  let mes = fm, año = fy, guard = 0
+  while (pagoEnMes(movs, mes, año) && guard++ < 60) { mes++; if (mes > 12) { mes = 1; año++ } }
+  return { mes, año }
 }
 
 /**

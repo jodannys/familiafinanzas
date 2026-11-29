@@ -10,7 +10,7 @@ import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle,
   ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical
 } from 'lucide-react'
-import { fechaHoy, diasHastaPago } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, proximaLetra } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
@@ -149,7 +149,7 @@ export default function DeudasPage() {
 
   const defaultColor = () => themeColors[0] || 'var(--accent-green)'
 
-  const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
+  const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
   const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
   const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', dia_pago: '', color: defaultColor(), telefono: '' })
 
@@ -229,6 +229,7 @@ export default function DeudasPage() {
         limite: d.limite?.toString() || '', monto_compra: d.capital?.toString() || '',
         num_cuotas: d.plazo_meses?.toString() || '',
         dia_pago: d.dia_pago?.toString() || '',
+        dia_corte: d.dia_corte?.toString() || '',
         fecha_operacion: d.fecha_primer_pago || fechaHoy(), color: c, telefono: d.telefono || '',
       })
     } else if (d.tipo_deuda === 'prestamo') {
@@ -268,6 +269,7 @@ export default function DeudasPage() {
       ...prev, tarjeta_id: t.id, limite: t.limite_credito?.toString() || '',
       color: themeColors.includes(t.color) ? t.color : (themeColors[0] || t.color),
       dia_pago: t.dia_pago?.toString() || prev.dia_pago || '',
+      dia_corte: t.dia_corte?.toString() || prev.dia_corte || '',
     }))
   }
 
@@ -1358,6 +1360,33 @@ export default function DeudasPage() {
                   placeholder="Fecha"
                 />
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="ff-label">Día de corte</label>
+                  <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 23"
+                    value={formTarjeta.dia_corte} onChange={e => setFormTarjeta(p => ({ ...p, dia_corte: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="ff-label">Día límite de pago</label>
+                  <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 3"
+                    value={formTarjeta.dia_pago} onChange={e => setFormTarjeta(p => ({ ...p, dia_pago: e.target.value }))} />
+                </div>
+              </div>
+              {formTarjeta.fecha_operacion && formTarjeta.dia_pago && (() => {
+                const prox = proximaLetra({
+                  tipo_deuda: 'tarjeta', estado: 'activa', cuota: 1, plazo_meses: parseInt(formTarjeta.num_cuotas) || 1,
+                  fecha_primer_pago: formTarjeta.fecha_operacion,
+                  dia_pago: parseInt(formTarjeta.dia_pago), dia_corte: parseInt(formTarjeta.dia_corte) || null,
+                }, [], new Date(formTarjeta.fecha_operacion + 'T12:00:00'))
+                if (!prox?.fecha) return null
+                const fmt = dt => dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+                return (
+                  <p className="text-[10px] px-1" style={{ color: 'var(--text-muted)' }}>
+                    {prox.corte ? <>Entra en el corte del <b>{fmt(prox.corte)}</b> · </> : null}
+                    Primer pago antes del <b style={{ color: 'var(--text-secondary)' }}>{fmt(prox.fecha)}</b>
+                  </p>
+                )
+              })()}
               {!editandoId && (
                 <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
                   <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>

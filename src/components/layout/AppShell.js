@@ -42,17 +42,6 @@ const METODOS_PAGO = [
   { id: 'tarjeta_credito', label: 'T. Crédito', Icon: CreditCard, color: 'var(--accent-rose)' },
 ]
 
-function calcFechaPrimerPago(fechaCompra, diaPago, diaCorte) {
-  if (!diaPago) return fechaCompra
-  const [y, m, d] = fechaCompra.split('-').map(Number)
-  const corte = diaCorte || diaPago
-  if (d <= corte) {
-    return `${y}-${String(m).padStart(2, '0')}-${String(diaPago).padStart(2, '0')}`
-  }
-  const nextM = m === 12 ? 1 : m + 1
-  const nextY = m === 12 ? y + 1 : y
-  return `${nextY}-${String(nextM).padStart(2, '0')}-${String(diaPago).padStart(2, '0')}`
-}
 
 // ── Sección con etiqueta ──────────────────────────────────────────────────────
 
@@ -296,7 +285,9 @@ function handleCat(id) {
         cuota: cuotaMensual, plazo_meses: cuotas, pagadas: 0,
         estado: 'activa', perfil_tarjeta_id: selectedPerfil.id,
         dia_pago: selectedPerfil.dia_pago || null,
-        fecha_primer_pago: calcFechaPrimerPago(fecha, selectedPerfil.dia_pago, selectedPerfil.dia_corte),
+        // Fecha de compra + día de corte: la fecha de pago se calcula con el corte (lib/utils → rangoLetras)
+        fecha_primer_pago: fecha,
+        ...(selectedPerfil.dia_corte ? { dia_corte: selectedPerfil.dia_corte } : {}),
         color: selectedPerfil.color || '#A44A3F', tasa: 0, tasa_interes: 0,
       }])
       setSaving(false)

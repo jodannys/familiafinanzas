@@ -413,9 +413,9 @@ export default function Dashboard() {
     deudas
       .map(d => {
         const prox = proximaLetra(d, deudaMovs[d.id] || [])
-        return { ...d, dias: prox?.dias ?? null }
+        return { ...d, dias: prox?.dias ?? null, enVentana: !!prox?.enVentana }
       })
-      .filter(d => d.dias !== null && d.dias <= 7 && !(d.dias < 0 && deudasPagadas.has(d.id)))
+      .filter(d => d.dias !== null && (d.dias <= 7 || d.enVentana) && !(d.dias < 0 && deudasPagadas.has(d.id)))
       .sort((a, b) => a.dias - b.dias)
     , [deudas, deudaMovs, deudasPagadas])
 
@@ -563,7 +563,9 @@ export default function Dashboard() {
                   <p style={{ fontSize: 10, color }}>
                     {d.dias < 0
                       ? `Letra de este mes vencida hace ${-d.dias} día${d.dias !== -1 ? 's' : ''}`
-                      : d.dias === 0 ? '¡Vence hoy!' : `Vence en ${d.dias} día${d.dias !== 1 ? 's' : ''}`}
+                      : d.dias === 0 ? '¡Vence hoy!'
+                      : d.enVentana && d.dias > 7 ? `Extracto calculado · paga en ${d.dias} días`
+                      : `Vence en ${d.dias} día${d.dias !== 1 ? 's' : ''}`}
                   </p>
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 900, flexShrink: 0, color }}>{formatCurrency(d.cuota)}</span>

@@ -31,18 +31,6 @@ const CAT_BLOQUE = {
   deseo: 'estilo',
   ahorro: 'futuro', inversion: 'futuro',
 }
-function calcFechaPrimerPago(fechaCompra, diaPago, diaCorte) {
-  if (!diaPago) return fechaCompra
-  const [y, m, d] = fechaCompra.split('-').map(Number)
-  const corte = diaCorte || diaPago
-  if (d <= corte) {
-    return `${y}-${String(m).padStart(2, '0')}-${String(diaPago).padStart(2, '0')}`
-  } else {
-    const nextM = m === 12 ? 1 : m + 1
-    const nextY = m === 12 ? y + 1 : y
-    return `${nextY}-${String(nextM).padStart(2, '0')}-${String(diaPago).padStart(2, '0')}`
-  }
-}
 export default function GastosPage() {
     const formatCurrency = useFormatCurrency()
   const { opcionesQuien, defaultQuien } = useQuien()
@@ -286,7 +274,9 @@ export default function GastosPage() {
           estado: 'activa',
           perfil_tarjeta_id: tarjetaSeleccionada,
           dia_pago: tarjeta?.dia_pago || null,
-          fecha_primer_pago: calcFechaPrimerPago(form.fecha, tarjeta?.dia_pago, tarjeta?.dia_corte),
+          // Se guarda la fecha de compra + día de corte: la fecha de pago se calcula con el corte (lib/utils → rangoLetras)
+          fecha_primer_pago: form.fecha,
+          ...(tarjeta?.dia_corte ? { dia_corte: tarjeta.dia_corte } : {}),
           color: tarjeta?.color || '#A44A3F',
           tasa: 0,
           tasa_interes: 0,

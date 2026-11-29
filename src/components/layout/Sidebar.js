@@ -94,8 +94,9 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
         const porDeuda = {}
         ;(movs || []).forEach(m => { (porDeuda[m.deuda_id] ||= []).push(m) })
         setDeudasAlert(data.some(d => {
-          const dias = proximaLetra(d, porDeuda[d.id] || [])?.dias ?? null
-          return dias !== null && dias <= 7
+          const prox = proximaLetra(d, porDeuda[d.id] || [])
+          const dias = prox?.dias ?? null
+          return dias !== null && (dias <= 7 || prox.enVentana)
         }))
       })
     }

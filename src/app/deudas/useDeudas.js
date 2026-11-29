@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
 
 // ─── Helpers de cálculo (sin JSX, reutilizables) ─────────────────────────────
@@ -37,6 +37,8 @@ export function baseTotalDeuda(d) {
 // Si la BD aún no tiene las columnas nuevas, damos un mensaje claro
 function mensajeError(err) {
   const m = err?.message || ''
+  if (/dia_corte/.test(m))
+    return 'Falta aplicar la migración 20261130_tarjetas_corte_modalidad.sql en Supabase (SQL Editor).'
   if (/sistema_amortizacion|tae|comision_apertura/.test(m))
     return 'Falta aplicar la migración 20261129_deudas_tin_tae.sql en Supabase (SQL Editor).'
   return m
@@ -236,6 +238,7 @@ export function useDeudas() {
         capital, monto: capital, pendiente: capital, cuota, plazo_meses: meses,
         perfil_tarjeta_id: f.tarjeta_id || null, tasa: 0, tasa_interes: 0,
         dia_pago: parseInt(f.dia_pago) || null, color: f.color, estado: 'activa', pagadas: 0,
+        ...(parseInt(f.dia_corte) ? { dia_corte: parseInt(f.dia_corte) } : {}),
         fecha_primer_pago: f.fecha_operacion || null,
         telefono: f.telefono || null,
       }
@@ -371,9 +374,10 @@ export function useDeudas() {
     if (!monto) return
 
     // 🟡 FIX: guard de doble pago — verificamos en el hook, no solo en la UI
-    const yaPageEste = (movimientos[deuda.id] || []).some(
-      m => m.tipo === 'pago' && m.mes === mes && m.año === año
-    )
+    const movsD = movimientos[deuda.id] || []
+    // Tarjetas con corte: el pago cubre la letra pendiente (p.ej. pagar el 29 nov cubre la del 3 dic)
+    const objetivo = deuda.dia_corte ? mesQueCubrePago(deuda, movsD, fechaHoy()) : { mes, año }
+    const yaPageEste = pagoEnMes(movsD, objetivo.mes, objetivo.año)
     if (yaPageEste) {
       toast('Ya existe un pago registrado para este mes', 'warning')
       return
@@ -388,7 +392,7 @@ export function useDeudas() {
     const { data: dmData, error: dmError } = await supabase.rpc('registrar_deuda_movimiento', {
       p_deuda_id: deuda.id, p_tipo: 'pago',
       p_descripcion: `Cuota mensual: ${deuda.nombre}`,
-      p_monto: monto, p_fecha: hoy, p_mes: mes, p_año: año,
+      p_monto: monto, p_fecha: hoy, p_mes: objetivo.mes, p_año: objetivo.año,
     })
     if (dmError) { setError(dmError.message); setSaving(false); return }
 
@@ -427,7 +431,7 @@ export function useDeudas() {
       ...prev,
       [deuda.id]: [...(prev[deuda.id] || []), {
         // 🔴 FIX: usamos dmId normalizado
-        id: dmId, tipo: 'pago', monto, fecha: hoy, mes, año,
+        id: dmId, tipo: 'pago', monto, fecha: hoy, mes: objetivo.mes, año: objetivo.año,
         descripcion: `Cuota mensual: ${deuda.nombre}`,
         deuda_id: deuda.id,
       }]
@@ -453,12 +457,9 @@ export function useDeudas() {
       const [fy, fm] = formMov.fecha.split('-').map(Number)
       mesMov = fm; añoMov = fy
     }
-    if (formMov.tipo === 'pago' && !esPrevio) {
-      const movsD = movimientos[deudaId] || []
-      let guard = 0
-      while (pagoEnMes(movsD, mesMov, añoMov) && guard++ < 60) {
-        mesMov++; if (mesMov > 12) { mesMov = 1; añoMov++ }
-      }
+    if (formMov.tipo === 'pago' && !esPrevio && deuda) {
+      const t = mesQueCubrePago(deuda, movimientos[deudaId] || [], formMov.fecha)
+      mesMov = t.mes; añoMov = t.año
     }
 
     const { data, error } = await supabase.rpc('registrar_deuda_movimiento', {

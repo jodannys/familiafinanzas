@@ -10,6 +10,35 @@ import { toast } from '@/lib/toast'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import DatePicker from '@/components/temaCalendario/DatePicker'
+import SimuladorTarjeta from '@/components/tarjetas/SimuladorTarjeta'
+import { extractoTarjeta, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
+import { MODALIDADES } from '@/lib/tarjetas'
+
+const FORM_VACIO = {
+  nombre_tarjeta: '', banco: '', limite_credito: '',
+  dia_corte: '', dia_pago: '', estado: 'activa', color: '',
+  modalidad_pago: 'total', cuota_fija: '', porcentaje_pago: '', pago_minimo: '', tin_aplazado: '', tae_aplazado: '',
+}
+
+const fmtCorto = (dt) => dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+
+/** Extracto de la tarjeta: periodo, fecha límite e importe de las compras que tocan. */
+function calcularExtracto(t, deudasCard, movsPorDeuda) {
+  const e = extractoTarjeta(t.dia_corte, t.dia_pago)
+  if (!e) return null
+  const y = e.limite.getFullYear(), m0 = e.limite.getMonth()
+  let importe = 0, pagado = 0
+  deudasCard.forEach(d0 => {
+    const d = { ...d0, dia_corte: d0.dia_corte ?? t.dia_corte, dia_pago: d0.dia_pago ?? t.dia_pago }
+    const movs = movsPorDeuda[d.id] || []
+    pagado += movs.filter(mv => mv.tipo === 'pago' && mv.mes === m0 + 1 && mv.año === y)
+      .reduce((s, mv) => s + (parseFloat(mv.monto) || 0), 0)
+    if (tieneLetraEnMes(d, y, m0) && !pagoEnMes(movs, m0 + 1, y)) {
+      importe += Math.min(d.cuota || 0, d.pendiente || d.cuota || 0)
+    }
+  })
+  return { ...e, importe, pagado }
+}
 
 function IconBtn({ onClick, title, bg, color, children }) {
   return (
@@ -40,10 +69,7 @@ export default function TarjetasPage() {
   const [savingPago, setSavingPago] = useState(false)
   const formatCurrency = useFormatCurrency()
 
-  const [form, setForm] = useState({
-    nombre_tarjeta: '', banco: '', limite_credito: '',
-    dia_corte: '', dia_pago: '', estado: 'activa', color: '',
-  })
+  const [form, setForm] = useState(FORM_VACIO)
 
   const { confirmProps, showConfirm } = useConfirm()
 
@@ -80,7 +106,7 @@ export default function TarjetasPage() {
     ] = await Promise.all([
       supabase.from('perfiles_tarjetas').select('*').order('created_at', { ascending: false }),
       supabase.from('deudas')
-        .select('id, nombre, perfil_tarjeta_id, pendiente, estado, capital, cuota, plazo_meses, pagadas, created_at, fecha_primer_pago, color')
+        .select('*')
         .eq('tipo_deuda', 'tarjeta')
         .order('created_at', { ascending: false }),
     ])
@@ -110,7 +136,7 @@ export default function TarjetasPage() {
       const ids = todasDeudas.map(d => d.id)
       const { data: movs } = await supabase
         .from('deuda_movimientos')
-        .select('deuda_id, tipo, monto, fecha, descripcion')
+        .select('id, deuda_id, tipo, monto, fecha, descripcion, mes, año')
         .in('deuda_id', ids)
         .order('fecha', { ascending: false })
 
@@ -138,10 +164,16 @@ export default function TarjetasPage() {
         dia_pago: tarjeta.dia_pago?.toString() || '',
         estado: tarjeta.estado || 'activa',
         color: tarjeta.color || themeColors[0] || '',
+        modalidad_pago: tarjeta.modalidad_pago || 'total',
+        cuota_fija: tarjeta.cuota_fija?.toString() || '',
+        porcentaje_pago: tarjeta.porcentaje_pago?.toString() || '',
+        pago_minimo: tarjeta.pago_minimo?.toString() || '',
+        tin_aplazado: tarjeta.tin_aplazado?.toString() || '',
+        tae_aplazado: tarjeta.tae_aplazado?.toString() || '',
       })
     } else {
       setEditingId(null)
-      setForm({ nombre_tarjeta: '', banco: '', limite_credito: '', dia_corte: '', dia_pago: '', estado: 'activa', color: themeColors[0] || '' })
+      setForm({ ...FORM_VACIO, color: themeColors[0] || '' })
     }
     setModal(true)
   }
@@ -173,13 +205,37 @@ export default function TarjetasPage() {
       dia_pago: diaPago,
       estado: form.estado,
       color: form.color,
+      modalidad_pago: form.modalidad_pago || 'total',
+      cuota_fija: parseFloat(form.cuota_fija) || null,
+      porcentaje_pago: parseFloat(form.porcentaje_pago) || null,
+      pago_minimo: parseFloat(form.pago_minimo) || null,
+      tin_aplazado: parseFloat(form.tin_aplazado) || null,
+      tae_aplazado: parseFloat(form.tae_aplazado) || null,
     }
 
+    const errorMigracion = (err) => /modalidad_pago|cuota_fija|porcentaje_pago|pago_minimo|tin_aplazado|tae_aplazado|dia_corte/.test(err?.message || '')
+      ? 'Falta aplicar la migración 20261130_tarjetas_corte_modalidad.sql en Supabase (SQL Editor).'
+      : (err?.message || 'Error al guardar la tarjeta')
+
     if (editingId) {
-      await supabase.from('perfiles_tarjetas').update(payload).eq('id', editingId)
+      const { error } = await supabase.from('perfiles_tarjetas').update(payload).eq('id', editingId)
+      if (error) { toast(errorMigracion(error)); setSaving(false); return }
+      // Las compras de esta tarjeta usan su corte y día de pago.
+      // (Se omiten compras antiguas cuya fecha guardada ya era la de pago, para no moverlas un mes.)
+      const yaEsFechaPago = (d) => diaCorte && diaPago && diaPago > diaCorte
+        && d.fecha_primer_pago && parseInt(d.fecha_primer_pago.slice(8, 10)) === (d.dia_pago || diaPago) && !d.dia_corte
+      const aActualizar = deudas.filter(d => d.perfil_tarjeta_id === editingId && d.estado !== 'pagada' && !yaEsFechaPago(d))
+      if (aActualizar.length) {
+        await supabase.from('deudas')
+          .update({ dia_corte: diaCorte, dia_pago: diaPago })
+          .in('id', aActualizar.map(d => d.id))
+      }
+      const ids = new Set(aActualizar.map(d => d.id))
+      setDeudas(prev => prev.map(d => ids.has(d.id) ? { ...d, dia_corte: diaCorte, dia_pago: diaPago } : d))
       setTarjetas(prev => prev.map(t => t.id === editingId ? { ...t, ...payload } : t))
     } else {
-      const { data } = await supabase.from('perfiles_tarjetas').insert([payload]).select()
+      const { data, error } = await supabase.from('perfiles_tarjetas').insert([payload]).select()
+      if (error) { toast(errorMigracion(error)); setSaving(false); return }
       if (data?.[0]) {
         setTarjetas(prev => [data[0], ...prev])
         setUsadoPorTarjeta(prev => ({ ...prev, [data[0].id]: 0 }))
@@ -256,8 +312,11 @@ export default function TarjetasPage() {
     setSavingPago(true)
 
     const fecha = formPago.fecha || new Date().toISOString().slice(0, 10)
-    const mesNum = parseInt(fecha.slice(5, 7))
-    const añoNum = parseInt(fecha.slice(0, 4))
+    // Con corte 23 / pago 3, pagar el 29 nov cubre la letra del 3 dic
+    const tarjetaDeuda = tarjetas.find(t => t.id === pagoDeuda.perfil_tarjeta_id)
+    const { mes: mesNum, año: añoNum } = mesQueCubrePago(
+      { ...pagoDeuda, dia_corte: pagoDeuda.dia_corte ?? tarjetaDeuda?.dia_corte, dia_pago: pagoDeuda.dia_pago ?? tarjetaDeuda?.dia_pago },
+      movsPorDeuda[pagoDeuda.id] || [], fecha)
     const nuevoPendiente = Math.max(0, (pagoDeuda.pendiente || 0) - monto)
     const estaPagada = nuevoPendiente === 0
 
@@ -317,7 +376,7 @@ export default function TarjetasPage() {
     setMovsPorDeuda(prev => ({
       ...prev,
       [pagoDeuda.id]: [
-        { tipo: 'pago', monto, fecha, descripcion: formPago.descripcion || 'Pago tarjeta' },
+        { tipo: 'pago', monto, fecha, mes: mesNum, año: añoNum, descripcion: formPago.descripcion || 'Pago tarjeta' },
         ...(prev[pagoDeuda.id] || []),
       ],
     }))
@@ -375,6 +434,8 @@ export default function TarjetasPage() {
             const disponible = Math.max(0, limite - usado)
             const pctUsado = limite > 0 ? Math.min(100, Math.round((usado / limite) * 100)) : 0
             const deudasCard = deudas.filter(d => d.perfil_tarjeta_id === t.id)
+            const extracto = calcularExtracto(t, deudasCard.filter(d => d.estado !== 'pagada'), movsPorDeuda)
+            const modalidad = MODALIDADES.find(m => m.v === (t.modalidad_pago || 'total'))
 
             return (
               <Card key={t.id}
@@ -432,12 +493,44 @@ export default function TarjetasPage() {
                   )}
                 </div>
 
+                {/* Extracto: periodo de corte y fecha límite */}
+                {extracto && (
+                  <div className="rounded-xl px-3 py-2.5 mb-3 space-y-1"
+                    style={{
+                      background: extracto.enVentana
+                        ? `color-mix(in srgb, ${extracto.diasLimite <= 3 ? 'var(--accent-rose)' : 'var(--accent-terra)'} 9%, transparent)`
+                        : 'var(--bg-secondary)',
+                    }}>
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+                        {extracto.enVentana ? 'Extracto a pagar' : 'Extracto en curso'}
+                      </span>
+                      <span className="text-sm font-semibold" style={{ color: extracto.enVentana ? 'var(--accent-rose)' : 'var(--text-secondary)' }}>
+                        {formatCurrency(extracto.importe)}
+                      </span>
+                    </div>
+                    <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      Compras del {fmtCorto(extracto.inicio)} al {fmtCorto(extracto.corte)}
+                      {' · '}
+                      {extracto.enVentana
+                        ? <b style={{ color: 'var(--text-secondary)' }}>paga antes del {fmtCorto(extracto.limite)} ({extracto.diasLimite} {extracto.diasLimite === 1 ? 'día' : 'días'})</b>
+                        : <>se calcula el {fmtCorto(extracto.corte)} y se paga antes del {fmtCorto(extracto.limite)}</>}
+                    </p>
+                    {extracto.pagado > 0 && (
+                      <p className="text-[10px] font-semibold" style={{ color: 'var(--accent-green)' }}>
+                        ✓ Ya pagado {formatCurrency(extracto.pagado)}{extracto.importe <= 0 ? ' · extracto al día' : ''}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Días de corte y pago */}
                 <div className="flex items-center justify-between">
                   <div className="flex gap-3 text-[11px] font-semibold"
                     style={{ color: 'var(--text-secondary)' }}>
                     {t.dia_corte && <span>Corte: día {t.dia_corte}</span>}
                     {t.dia_pago && <span>Pago: día {t.dia_pago}</span>}
+                    {modalidad && <span style={{ color: 'var(--text-muted)' }}>{modalidad.l}{t.tin_aplazado ? ` · TIN ${t.tin_aplazado}%` : ''}</span>}
                   </div>
                   {isSelected && (
                     <div className="flex gap-1">
@@ -563,6 +656,14 @@ export default function TarjetasPage() {
                     )}
                   </div>
                 )}
+                {isSelected && (
+                  <SimuladorTarjeta
+                    key={t.id + (t.modalidad_pago || '') + (t.tin_aplazado || '')}
+                    tarjeta={t}
+                    saldoInicial={extracto?.importe > 0 ? extracto.importe : usado}
+                    formatCurrency={formatCurrency}
+                  />
+                )}
               </Card>
             )
           })}
@@ -664,17 +765,83 @@ export default function TarjetasPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="ff-label">Día de corte</label>
-              <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 15"
+              <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 23"
                 value={form.dia_corte}
                 onChange={e => setForm({ ...form, dia_corte: e.target.value })} />
             </div>
             <div>
-              <label className="ff-label">Día de pago</label>
-              <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 20"
+              <label className="ff-label">Día límite de pago</label>
+              <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 3"
                 value={form.dia_pago}
                 onChange={e => setForm({ ...form, dia_pago: e.target.value })} />
             </div>
           </div>
+          {parseInt(form.dia_corte) > 0 && parseInt(form.dia_pago) > 0 && (() => {
+            const c = parseInt(form.dia_corte), p = parseInt(form.dia_pago)
+            return (
+              <p className="text-[10px] px-1 -mt-2" style={{ color: 'var(--text-muted)' }}>
+                Las compras hasta el día {c} se calculan ese día y se pagan antes del día {p}
+                {p <= c ? ' del mes siguiente' : ' del mismo mes'}. Las del {c + 1 > 31 ? 1 : c + 1} en adelante van al siguiente extracto.
+              </p>
+            )
+          })()}
+
+          {/* Forma de pago */}
+          <div>
+            <label className="ff-label mb-1.5 block">¿Cómo pagas esta tarjeta?</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {MODALIDADES.map(m => (
+                <button key={m.v} type="button" onClick={() => setForm(p => ({ ...p, modalidad_pago: m.v }))}
+                  className="py-2 px-2 rounded-xl text-[10px] font-semibold transition-all"
+                  style={{
+                    background: form.modalidad_pago === m.v ? `color-mix(in srgb, ${form.color || 'var(--accent-violet)'} 14%, transparent)` : 'var(--bg-secondary)',
+                    color: form.modalidad_pago === m.v ? (form.color || 'var(--accent-violet)') : 'var(--text-muted)',
+                    border: `1px solid ${form.modalidad_pago === m.v ? `color-mix(in srgb, ${form.color || 'var(--accent-violet)'} 35%, transparent)` : 'var(--border-glass)'}`,
+                  }}>
+                  {m.l}
+                </button>
+              ))}
+            </div>
+            <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>
+              {MODALIDADES.find(m => m.v === form.modalidad_pago)?.desc}
+            </p>
+          </div>
+          {form.modalidad_pago === 'cuota_fija' && (
+            <div>
+              <label className="ff-label">Cuota fija al mes</label>
+              <input className="ff-input" type="number" min="0" step="0.01" placeholder="Ej: 60"
+                value={form.cuota_fija} onChange={e => setForm(p => ({ ...p, cuota_fija: e.target.value }))} />
+            </div>
+          )}
+          {form.modalidad_pago === 'porcentaje' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="ff-label">% del saldo</label>
+                <input className="ff-input" type="number" min="0" max="100" step="0.1" placeholder="Ej: 3"
+                  value={form.porcentaje_pago} onChange={e => setForm(p => ({ ...p, porcentaje_pago: e.target.value }))} />
+              </div>
+              <div>
+                <label className="ff-label">Pago mínimo (€)</label>
+                <input className="ff-input" type="number" min="0" step="0.01" placeholder="Ej: 25"
+                  value={form.pago_minimo} onChange={e => setForm(p => ({ ...p, pago_minimo: e.target.value }))} />
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="ff-label">TIN aplazado (%)</label>
+              <input className="ff-input" type="number" min="0" step="0.01" placeholder="Ej: 21.84"
+                value={form.tin_aplazado} onChange={e => setForm(p => ({ ...p, tin_aplazado: e.target.value }))} />
+            </div>
+            <div>
+              <label className="ff-label">TAE aplazado (%)</label>
+              <input className="ff-input" type="number" min="0" step="0.01" placeholder="Opcional"
+                value={form.tae_aplazado} onChange={e => setForm(p => ({ ...p, tae_aplazado: e.target.value }))} />
+            </div>
+          </div>
+          <p className="text-[9px] px-1 -mt-2" style={{ color: 'var(--text-muted)' }}>
+            Interés que cobra la tarjeta por lo que no pagas. Aunque pagues siempre el total, ponlo para poder simular.
+          </p>
 
           <div>
             <label className="ff-label">Color</label>
