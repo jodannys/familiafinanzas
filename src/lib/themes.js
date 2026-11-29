@@ -312,7 +312,10 @@ export function ThemeProvider({ children }) {
   }, [theme])
 
   function setTheme(t) {
-    if (THEMES[t]) setThemeState(t)
+    if (!THEMES[t]) return
+    // Persistir: el script de layout.js lo lee antes del primer paint al recargar
+    try { localStorage.setItem('ff-theme', t) } catch (e) { }
+    setThemeState(t)
   }
 
   return (
