@@ -43,6 +43,21 @@ function columnasOpcionales(payload) {
   return cols
 }
 
+// Si se guardó sin alguna columna porque falta su migración, avisar (antes se perdía sin decir nada)
+const MIGRACION_DE = {
+  quien: '20261202_deudas_quien.sql',
+  dia_corte: '20261130_tarjetas_corte_modalidad.sql',
+  tae: '20261129_deudas_tin_tae.sql',
+  comision_apertura: '20261129_deudas_tin_tae.sql',
+  sistema_amortizacion: '20261129_deudas_tin_tae.sql',
+}
+function avisarOmitidas(omitidas = []) {
+  if (!omitidas.length) return
+  const archivos = [...new Set(omitidas.map(c => MIGRACION_DE[c]).filter(Boolean))]
+  const que = omitidas.includes('quien') ? 'el responsable (quién paga)' : 'algunos datos nuevos'
+  toast(`Deuda guardada, pero sin ${que}: falta aplicar en Supabase ${archivos.join(', ')}`, 'warning')
+}
+
 // Si la BD aún no tiene las columnas nuevas, damos un mensaje claro
 function mensajeError(err) {
   const m = err?.message || ''
@@ -449,9 +464,10 @@ export function useDeudas() {
       if (payload.sistema_amortizacion && original && !esFrances(original) && !(payload.tasa > 0)) {
         delete payload.sistema_amortizacion
       }
-      const { error: err } = await guardarTolerante(
+      const { error: err, omitidas } = await guardarTolerante(
         pl => supabase.from('deudas').update(pl).eq('id', editandoId), payload, columnasOpcionales(payload))
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
+      avisarOmitidas(omitidas)
     } else {
       // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
       const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : (tipoSeleccionado === 'prestamo' || tipoSeleccionado === 'financiacion') ? formPrestamo : formCuota
@@ -466,10 +482,11 @@ export function useDeudas() {
         payload.pagadas = cuotasPrevias
         if (payload.pendiente <= 0) payload.estado = 'pagada'
       }
-      const { data: nueva, error: err } = await guardarTolerante(
+      const { data: nueva, error: err, omitidas } = await guardarTolerante(
         pl => supabase.from('deudas').insert([pl]).select('id').single(),
         { ...payload, orden: deudas.length }, columnasOpcionales(payload))
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
+      avisarOmitidas(omitidas)
       if (abono > 0 && nueva?.id) {
         const { error: errAbono } = await registrarAbonoPrevio(
           { ...payload, id: nueva.id, created_at: new Date().toISOString() }, abono, cuotasPrevias, fechaHoy())
