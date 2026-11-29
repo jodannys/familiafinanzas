@@ -1,15 +1,17 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import AppShell from '@/components/layout/AppShell'
 import { Card } from '@/components/ui/Card'
 import {
   Home, Sparkles, Sprout, CheckCircle, Edit3, Save, X,
   Loader2, AlertTriangle, List, LayoutGrid, ArrowRight, Target, TrendingUp, CircleDollarSign, Copy,
-  ChevronDown, ChevronUp
+  ChevronDown, ChevronUp, Search
 } from 'lucide-react'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
+import { tieneLetraEnMes } from '@/lib/utils'
+import ListaCategorias, { filtrarCategorias, FILTROS_CAT } from '@/components/presupuesto/ListaCategorias'
 
 const BLOQUES_META = [
   { id: 'necesidades', nombre: 'Necesidades', icon: Home, color: 'var(--accent-blue)', pct: 50, descripcion: 'Gastos obligatorios del mes' },
@@ -60,6 +62,13 @@ export default function PresupuestoPage() {
   }
   const [deudaMovs, setDeudaMovs] = useState([])
   const [copiando, setCopiando] = useState(false)
+  // Edición por categorías: búsqueda, filtro y categorías abiertas
+  const [busqueda, setBusqueda] = useState('')
+  const [filtroCat, setFiltroCat] = useState('todas')
+  const [catsAbiertas, setCatsAbiertas] = useState(new Set())
+  function toggleCat(id) {
+    setCatsAbiertas(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  }
 
   const now = new Date()
   const mes = now.getMonth() + 1
@@ -95,7 +104,7 @@ export default function PresupuestoPage() {
         supabase.from('presupuesto_cats').select('*').eq('mes', mes).eq('año', año),
         supabase.from('metas').select('id, nombre, emoji, pct_mensual, meta, actual, estado, color').order('created_at'),
         supabase.from('inversiones').select('id, nombre, emoji, aporte, pct_mensual, color').order('created_at'),
-        supabase.from('deudas').select('id, nombre, emoji, cuota, pendiente, estado, tipo, dia_pago').eq('estado', 'activa').neq('tipo', 'medeben'),
+        supabase.from('deudas').select('*').eq('estado', 'activa').neq('tipo', 'medeben'),
         supabase.from('deuda_movimientos').select('deuda_id, tipo, monto, mes, año').eq('mes', mes).eq('año', año),
       ])
 
@@ -114,7 +123,9 @@ export default function PresupuestoPage() {
           !m.descripcion?.startsWith('Sobrante sobre')
         )
         .reduce((s, m) => s + parseFloat(m.monto || 0), 0))
-      setDeudas(deudasData || [])
+      // Solo las deudas con letra programada este mes (o con algún pago este mes)
+      const pagadasMes = new Set((deudaMovsData || []).filter(m => m.tipo === 'pago').map(m => m.deuda_id))
+      setDeudas((deudasData || []).filter(d => tieneLetraEnMes(d, año, mes - 1) || pagadasMes.has(d.id)))
       setDeudaMovs(deudaMovsData || [])
 
       const initMontos = {}
@@ -152,7 +163,8 @@ export default function PresupuestoPage() {
       { subcategoria_id: subcategoriaId, mes, año, monto: valor },
       { onConflict: 'subcategoria_id,mes,año' }
     )
-    if (!error) setMontosCats(prev => ({ ...prev, [subcategoriaId]: valor }))
+    if (error) { toast('No se pudo guardar el importe: ' + error.message); return }
+    setMontosCats(prev => ({ ...prev, [subcategoriaId]: valor }))
   }
 
   async function copiarMesAnterior() {
@@ -176,6 +188,13 @@ export default function PresupuestoPage() {
     toast('Presupuesto copiado del mes anterior', 'success')
     setCopiando(false)
   }
+
+  // Gasto por subcategoría (una sola pasada por los movimientos)
+  const gastoPorSub = useMemo(() => {
+    const m = {}
+    movs.forEach(mv => { if (mv.subcategoria_id) m[mv.subcategoria_id] = (m[mv.subcategoria_id] || 0) + (parseFloat(mv.monto) || 0) })
+    return m
+  }, [movs])
 
   // ── Gasto real por bloque ─────────────────────────────────────────────────
   // FIX Bug 2: deSobrantesDelSobre solo se descuenta si realmente
@@ -1035,8 +1054,7 @@ export default function PresupuestoPage() {
                         catsBloque.map(cat => {
                           const subs = subcategoriasCfg.filter(s => s.categoria_id === cat.id)
                           const catPres = subs.reduce((s, sub) => s + (parseFloat(montosCats[sub.id]) || 0), 0)
-                          const catGast = subs.reduce((s, sub) =>
-                            s + movs.filter(m => m.subcategoria_id === sub.id).reduce((ss, m) => ss + parseFloat(m.monto), 0), 0)
+                          const catGast = subs.reduce((s, sub) => s + (gastoPorSub[sub.id] || 0), 0)
                           const catPct = catPres > 0 ? Math.min(100, (catGast / catPres) * 100) : 0
 
                           return (
@@ -1242,6 +1260,47 @@ export default function PresupuestoPage() {
         {vista === 'categorias' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
+            {/* ── Barra de búsqueda y filtros (fija al hacer scroll) ── */}
+            {categoriasCfg.length > 0 && (
+              <div style={{
+                position: 'sticky', top: 8, zIndex: 20,
+                background: 'var(--bg-card)', border: '1px solid var(--border-glass)', borderRadius: 16,
+                padding: 10, display: 'flex', flexDirection: 'column', gap: 8, boxShadow: 'var(--shadow-sm)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', borderRadius: 10, background: 'var(--bg-secondary)' }}>
+                  <Search size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                  <input value={busqueda} onChange={e => setBusqueda(e.target.value)}
+                    placeholder="Buscar categoría o subcategoría…"
+                    style={{ flex: 1, padding: '9px 0', background: 'none', border: 'none', outline: 'none', fontSize: 13, color: 'var(--text-primary)' }} />
+                  {busqueda && (
+                    <button type="button" onClick={() => setBusqueda('')} aria-label="Limpiar búsqueda"
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}>
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }} className="custom-scroll">
+                  {FILTROS_CAT.map(f => (
+                    <button key={f.v} type="button" onClick={() => setFiltroCat(f.v)}
+                      style={{
+                        flexShrink: 0, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                        border: '1px solid ' + (filtroCat === f.v ? 'var(--text-primary)' : 'var(--border-glass)'),
+                        background: filtroCat === f.v ? 'var(--text-primary)' : 'transparent',
+                        color: filtroCat === f.v ? 'var(--bg-card)' : 'var(--text-muted)',
+                      }}>
+                      {f.l}
+                    </button>
+                  ))}
+                  <span style={{ flex: 1 }} />
+                  <button type="button"
+                    onClick={() => setCatsAbiertas(catsAbiertas.size ? new Set() : new Set(categoriasCfg.map(c => c.id)))}
+                    style={{ flexShrink: 0, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600, cursor: 'pointer', border: 'none', background: 'none', color: 'var(--accent-main)' }}>
+                    {catsAbiertas.size ? 'Plegar todo' : 'Abrir todo'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {categoriasCfg.length === 0 && metas.length === 0 && inversiones.length === 0 && deudas.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '64px 0' }}>
                 <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>
@@ -1262,7 +1321,8 @@ export default function PresupuestoPage() {
                   const Icon = bloque.icon
                   const catsBloque = categoriasCfg.filter(c => c.bloque === bloque.id)
                   const esFuturo = bloque.id === 'futuro'
-                  const cerrado = bloquesCerrados.has(bloque.id)
+                  // Al buscar, los bloques se abren para mostrar los resultados
+                  const cerrado = bloquesCerrados.has(bloque.id) && !busqueda.trim()
 
                   if (esFuturo && catsBloque.length === 0 && metas.length === 0 && inversiones.length === 0) return null
 
@@ -1569,150 +1629,17 @@ export default function PresupuestoPage() {
                                 Otras categorías
                               </p>
                             )}
-                            {catsBloque.map(cat => {
-                              const subs = subcategoriasCfg.filter(s2 => s2.categoria_id === cat.id)
-                              const totalPres = subs.reduce((s, sub) => s + (parseFloat(montosCats[sub.id]) || 0), 0)
-                              const totalGast = subs.reduce((s, sub) =>
-                                s + movs.filter(m => m.subcategoria_id === sub.id).reduce((ss, m) => ss + parseFloat(m.monto), 0), 0)
-                              const diff = totalPres - totalGast
-                              const pctUsado = totalPres > 0 ? Math.min(100, (totalGast / totalPres) * 100) : 0
-
-                              return (
-                                <div key={cat.id} style={{
-                                  borderRadius: 14, overflow: 'hidden',
-                                  border: '1px solid var(--border-glass)',
-                                }}>
-                                  {/* Header categoría */}
-                                  <div style={{
-                                    padding: '10px 14px',
-                                    background: 'var(--bg-secondary)',
-                                    borderBottom: '1px solid var(--border-glass)',
-                                  }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: cat.color, flexShrink: 0 }} />
-                                      <p style={{ flex: 1, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{cat.nombre}</p>
-                                      <span style={{
-                                        fontSize: 11, fontWeight: 700,
-                                        padding: '2px 8px', borderRadius: 999,
-                                        background: `color-mix(in srgb, ${diff >= 0 ? 'var(--accent-green)' : 'var(--accent-rose)'} 10%, transparent)`,
-                                        color: diff >= 0 ? 'var(--accent-green)' : 'var(--accent-rose)',
-                                        fontVariantNumeric: 'tabular-nums',
-                                      }}>
-                                        {diff >= 0 ? '+' : '-'}{formatCurrency(Math.abs(diff))}
-                                      </span>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingLeft: 16 }}>
-                                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                                        Presup. <span style={{ fontWeight: 600, color: cat.color }}>{formatCurrency(totalPres)}</span>
-                                      </span>
-                                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                                        Gastado <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{formatCurrency(totalGast)}</span>
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Barra categoría */}
-                                  {totalPres > 0 && (
-                                    <div style={{ height: 3, background: 'var(--progress-track)' }}>
-                                      <div style={{
-                                        height: '100%',
-                                        width: `${pctUsado}%`,
-                                        background: pctUsado >= 100 ? 'var(--accent-rose)' : cat.color,
-                                        transition: 'width 0.5s ease',
-                                      }} />
-                                    </div>
-                                  )}
-
-                                  {/* Subcategorías */}
-                                  {subs.length === 0 ? (
-                                    <p style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic', padding: '12px 14px' }}>
-                                      Sin subcategorías — añade en Configuración
-                                    </p>
-                                  ) : (
-                                    subs.map((sub, i) => {
-                                      const gastadoSub = movs
-                                        .filter(m => m.subcategoria_id === sub.id)
-                                        .reduce((s, m) => s + parseFloat(m.monto), 0)
-                                      const montoPres = parseFloat(montosCats[sub.id]) || 0
-                                      const difSub = montoPres - gastadoSub
-                                      const pctSub = montoPres > 0 ? Math.min(100, (gastadoSub / montoPres) * 100) : 0
-                                      const overBudget = montoPres > 0 && gastadoSub > montoPres
-
-                                      return (
-                                        <div key={sub.id} style={{
-                                          padding: '12px 14px',
-                                          borderTop: i > 0 ? '1px solid var(--border-glass)' : 'none',
-                                        }}>
-                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                                            <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                                              {sub.nombre}
-                                            </p>
-                                            {montoPres > 0 && (
-                                              <span style={{
-                                                fontSize: 10, fontWeight: 700,
-                                                padding: '2px 7px', borderRadius: 999,
-                                                fontVariantNumeric: 'tabular-nums',
-                                                background: `color-mix(in srgb, ${overBudget ? 'var(--accent-rose)' : 'var(--accent-green)'} 10%, transparent)`,
-                                                color: overBudget ? 'var(--accent-rose)' : 'var(--accent-green)',
-                                              }}>
-                                                {overBudget ? '−' : '+'}{formatCurrency(Math.abs(difSub))}
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                            <div style={{ borderRadius: 10, padding: '8px 10px', background: 'var(--bg-secondary)' }}>
-                                              <p style={{ fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)', marginBottom: 4 }}>
-                                                Presupuestado
-                                              </p>
-                                              <input
-                                                type="number" step="0.01" min="0" placeholder="0.00"
-                                                value={montosCats[sub.id] ?? ''}
-                                                onChange={e => setMontosCats(prev => ({ ...prev, [sub.id]: e.target.value }))}
-                                                onBlur={e => guardarPresupuestoCat(sub.id, e.target.value)}
-                                                onKeyDown={e => e.key === 'Enter' && e.target.blur()}
-                                                style={{
-                                                  width: '100%', background: 'none', border: 'none', outline: 'none',
-                                                  fontSize: 13, fontWeight: 700, color: cat.color,
-                                                  fontFamily: 'Inter, sans-serif', padding: 0,
-                                                }}
-                                              />
-                                            </div>
-                                            <div style={{
-                                              borderRadius: 10, padding: '8px 10px',
-                                              background: overBudget
-                                                ? 'color-mix(in srgb, var(--accent-rose) 8%, var(--bg-secondary))'
-                                                : 'var(--bg-secondary)',
-                                            }}>
-                                              <p style={{ fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)', marginBottom: 4 }}>
-                                                Gastado
-                                              </p>
-                                              <p style={{
-                                                fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums',
-                                                color: gastadoSub > 0
-                                                  ? (overBudget ? 'var(--accent-rose)' : 'var(--text-secondary)')
-                                                  : 'var(--text-muted)',
-                                              }}>
-                                                {gastadoSub > 0 ? formatCurrency(gastadoSub) : '—'}
-                                              </p>
-                                            </div>
-                                          </div>
-                                          {montoPres > 0 && (
-                                            <div style={{ marginTop: 8, height: 3, borderRadius: 999, overflow: 'hidden', background: 'var(--progress-track)' }}>
-                                              <div style={{
-                                                height: '100%', borderRadius: 999,
-                                                width: `${pctSub}%`,
-                                                background: overBudget ? 'var(--accent-rose)' : cat.color,
-                                                transition: 'width 0.4s ease',
-                                              }} />
-                                            </div>
-                                          )}
-                                        </div>
-                                      )
-                                    })
-                                  )}
-                                </div>
-                              )
-                            })}
+                            <ListaCategorias
+                              items={filtrarCategorias(catsBloque, subcategoriasCfg, { busqueda, filtro: filtroCat, montosCats, gastoPorSub })}
+                              montosCats={montosCats}
+                              setMontosCats={setMontosCats}
+                              guardar={guardarPresupuestoCat}
+                              gastoPorSub={gastoPorSub}
+                              formatCurrency={formatCurrency}
+                              abiertas={catsAbiertas}
+                              toggle={toggleCat}
+                              forzarAbiertas={!!busqueda.trim()}
+                            />
                           </div>
                         )}
                       </div>

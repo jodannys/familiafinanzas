@@ -353,7 +353,8 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
   transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
 }
 
-.collapsible-content.open  { max-height: 9999px; opacity: 1; overflow: visible; }
+/* Sin límite de alto: con muchas categorías abiertas la lista se cortaba */
+.collapsible-content.open  { max-height: none; opacity: 1; overflow: visible; }
 .collapsible-content.closed { max-height: 0; opacity: 0; overflow: hidden; }
 
 /* ── Print / PDF export ───────────────────────────────────────────────────── */
