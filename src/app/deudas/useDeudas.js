@@ -17,6 +17,30 @@ export function calcularCuota(capital, tasaAnual, meses) {
   return (capital + interesTotal) / meses
 }
 
+/** Cuota fija con sistema francés (bancos/financieras). tinAnual en % (TIN). */
+export function calcularCuotaFrances(capital, tinAnual, meses) {
+  if (!capital || !meses) return 0
+  const r = (tinAnual || 0) / 100 / 12
+  if (r === 0) return capital / meses
+  const f = Math.pow(1 + r, meses)
+  return (capital * r * f) / (f - 1)
+}
+
+export const esFrances = (d) => d?.sistema_amortizacion === 'frances'
+
+/** Total original a pagar (sin cargos extra): capital, o cuota × plazo en préstamos con TIN. */
+export function baseTotalDeuda(d) {
+  if (esFrances(d) && d.plazo_meses && d.cuota) return parseFloat((d.cuota * d.plazo_meses).toFixed(2))
+  return d.capital || 0
+}
+
+// Si la BD aún no tiene las columnas nuevas, damos un mensaje claro
+function mensajeError(err) {
+  const m = err?.message || ''
+  if (/sistema_amortizacion|tae|comision_apertura/.test(m))
+    return 'Falta aplicar la migración 20261129_deudas_tin_tae.sql en Supabase (SQL Editor).'
+  return m
+}
 
 export function generarTablaAmortizacion(deuda, movs = []) {
   const meses = deuda.plazo_meses
@@ -31,7 +55,11 @@ export function generarTablaAmortizacion(deuda, movs = []) {
     ? parseFloat((capital * tasaMensual).toFixed(2))
     : 0
   const capitalMensual = parseFloat((capital / meses).toFixed(2))
-  const cuotaBase = parseFloat((capitalMensual + interesMensual).toFixed(2))
+  const frances = esFrances(deuda)
+  const cuotaBase = frances
+    ? parseFloat((deuda.cuota || calcularCuotaFrances(capital, tasaAnual, meses)).toFixed(2))
+    : parseFloat((capitalMensual + interesMensual).toFixed(2))
+  let saldoCapital = capital
 
   let fechaBase = deuda.fecha_primer_pago
     ? new Date(deuda.fecha_primer_pago + 'T12:00:00')
@@ -61,14 +89,25 @@ export function generarTablaAmortizacion(deuda, movs = []) {
       ? parseFloat((cuotasRestantes * cuotaBase).toFixed(2))           // pagó esta cuota → saldo es lo que queda
       : parseFloat(((cuotasRestantes + 1) * cuotaBase).toFixed(2))    // no pagó → incluye esta cuota en el saldo
 
+    // Sistema francés: interés sobre el capital vivo; el resto de la cuota amortiza capital
+    let interesFila = interesMensual, capitalFila = capitalMensual
+    if (frances) {
+      interesFila = parseFloat((saldoCapital * tasaMensual).toFixed(2))
+      capitalFila = i === meses - 1
+        ? parseFloat(saldoCapital.toFixed(2))
+        : parseFloat(Math.min(saldoCapital, cuotaBase - interesFila).toFixed(2))
+      saldoCapital = Math.max(0, saldoCapital - capitalFila)
+    }
+
     rows.push({
       periodo: i + 1,
       mes: mesNum,
       año: añoNum,
       cuota: cuotaBase,
       cuotaReal: montoPagado,
-      interes: interesMensual,
-      capital: capitalMensual,
+      interes: interesFila,
+      capital: capitalFila,
+      capitalVivo: frances ? parseFloat(saldoCapital.toFixed(2)) : null,
       saldo,
       pagada: montoPagado !== null,
       montoPagado,
@@ -210,11 +249,20 @@ export function useDeudas() {
       }
       const tasa = f.tiene_interes ? (parseFloat(f.tasa_interes) || 0) : 0
       const meses = f.plazo_libre ? null : (parseInt(f.plazo_meses) || null)
-      const cuota = meses ? parseFloat(calcularCuota(capital, tasa, meses).toFixed(2)) : 0
+      // Cuota: la del contrato si la indicas; si no, sistema francés con el TIN
+      const cuotaContrato = parseFloat(f.cuota_contrato) || 0
+      const cuota = meses
+        ? parseFloat((cuotaContrato > 0 ? cuotaContrato : calcularCuotaFrances(capital, tasa, meses)).toFixed(2))
+        : 0
+      // Total a pagar = cuota × plazo (incluye intereses)
+      const total = meses ? parseFloat((cuota * meses).toFixed(2)) : capital
       payload = {
         tipo_deuda: 'prestamo', tipo: f.tipo, emoji: f.emoji, nombre: f.nombre,
         descripcion: f.descripcion || null,
-        categoria: f.categoria, capital, monto: capital, pendiente: capital,
+        categoria: f.categoria, capital, monto: total, pendiente: total,
+        sistema_amortizacion: 'frances',
+        tae: f.tiene_interes && f.tae !== '' && f.tae != null ? (parseFloat(f.tae) || null) : null,
+        comision_apertura: parseFloat(f.comision_apertura) || null,
         tasa, tasa_interes: tasa, plazo_meses: meses, cuota,
         fecha_primer_pago: f.fecha_primer_pago || null, dia_pago: parseInt(f.dia_pago) || null,
         color: f.color, estado: 'activa', pagadas: 0,
@@ -269,8 +317,22 @@ export function useDeudas() {
     }
 
     if (editandoId) {
+      // Al editar NO se pierde el progreso: el pendiente se recalcula con los pagos y cargos ya registrados
+      const movsD = movimientos[editandoId] || []
+      const pagos = movsD.filter(m => m.tipo === 'pago').reduce((t, m) => t + (parseFloat(m.monto) || 0), 0)
+      const cargos = movsD.filter(m => m.tipo === 'cargo').reduce((t, m) => t + (parseFloat(m.monto) || 0), 0)
+      const original = deudas.find(d => d.id === editandoId)
+      const base = payload.monto ?? payload.capital ?? 0
+      payload.monto = parseFloat((base + cargos).toFixed(2))
+      payload.pendiente = Math.max(0, parseFloat((base + cargos - pagos).toFixed(2)))
+      payload.estado = payload.pendiente <= 0 ? 'pagada' : (original?.estado === 'pausada' ? 'pausada' : 'activa')
+      delete payload.pagadas
+      // Deudas antiguas sin TIN: se mantienen con su cálculo anterior
+      if (payload.sistema_amortizacion && original && !esFrances(original) && !(payload.tasa > 0)) {
+        delete payload.sistema_amortizacion
+      }
       const { error: err } = await supabase.from('deudas').update(payload).eq('id', editandoId)
-      if (err) { setError(err.message); setSaving(false); return false }
+      if (err) { setError(mensajeError(err)); setSaving(false); return false }
     } else {
       // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
       const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : tipoSeleccionado === 'prestamo' ? formPrestamo : formCuota
@@ -284,7 +346,7 @@ export function useDeudas() {
       }
       const { data: nueva, error: err } = await supabase.from('deudas')
         .insert([{ ...payload, orden: deudas.length }]).select('id').single()
-      if (err) { setError(err.message); setSaving(false); return false }
+      if (err) { setError(mensajeError(err)); setSaving(false); return false }
       if (abono > 0 && nueva?.id) {
         await supabase.rpc('registrar_deuda_movimiento', {
           p_deuda_id: nueva.id, p_tipo: 'pago',
@@ -490,7 +552,7 @@ export function useDeudas() {
 
       const totalPagado = (todosMovs || []).filter(m => m.tipo === 'pago').reduce((s, m) => s + (m.monto || 0), 0)
       const totalCargos = (todosMovs || []).filter(m => m.tipo === 'cargo').reduce((s, m) => s + (m.monto || 0), 0)
-      const nuevoMonto = (deuda.capital || 0) + totalCargos
+      const nuevoMonto = baseTotalDeuda(deuda) + totalCargos
       const nuevoPendiente = Math.max(0, nuevoMonto - totalPagado)
       const nuevoEstado = nuevoPendiente <= 0 ? 'pagada' : 'activa'
 

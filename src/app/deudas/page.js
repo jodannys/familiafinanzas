@@ -16,7 +16,7 @@ import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useDeudas, calcularCuota, generarTablaAmortizacion, calcularEstadisticas } from './useDeudas'
+import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, calcularEstadisticas } from './useDeudas'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import HistorialDeudas from './HistorialDeudas'
 import { useMemo } from 'react'
@@ -150,7 +150,7 @@ export default function DeudasPage() {
   const defaultColor = () => themeColors[0] || 'var(--accent-green)'
 
   const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
-  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
+  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
   const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', dia_pago: '', color: defaultColor(), telefono: '' })
 
   const {
@@ -233,6 +233,9 @@ export default function DeudasPage() {
       })
     } else if (d.tipo_deuda === 'prestamo') {
       const tasaGuardada = d.tasa_interes || d.tasa || 0
+      // Si la cuota guardada no coincide con la calculada, es la cuota del contrato
+      const cuotaCalc = d.plazo_meses ? calcularCuotaFrances(d.capital || 0, tasaGuardada, d.plazo_meses) : 0
+      const cuotaContrato = esFrances(d) && d.cuota && Math.abs(d.cuota - cuotaCalc) > 0.01 ? d.cuota.toString() : ''
       setFormPrestamo({
         tipo_deuda: 'prestamo', tipo: tipoDeudor, emoji: d.emoji || '🏦', nombre: d.nombre || '',
         descripcion: d.descripcion || '',
@@ -241,6 +244,8 @@ export default function DeudasPage() {
         tiene_interes: tasaGuardada > 0,
         // Al editar asumimos que la tasa guardada es anual (como siempre se guardó)
         periodo_tasa: 'anual',
+        tae: d.tae?.toString() || '', comision_apertura: d.comision_apertura?.toString() || '',
+        cuota_contrato: cuotaContrato,
         plazo_meses: d.plazo_meses?.toString() || '', plazo_libre: !d.plazo_meses,
         fecha_primer_pago: d.fecha_primer_pago || '', dia_pago: d.dia_pago?.toString() || '',
         color: c, telefono: d.telefono || '',
@@ -670,16 +675,22 @@ export default function DeudasPage() {
 
                 const montoOriginal = d.monto || d.capital || 0
 
-                const totalConInteres = (d.tasa_interes > 0 && d.plazo_meses)
-                  ? parseFloat((d.capital + (d.capital * (d.tasa_interes / 100 / 12) * d.plazo_meses)).toFixed(2))
-                  : montoOriginal
+                const frances = esFrances(d)
+                // Préstamos con TIN: monto y pendiente ya incluyen los intereses
+                const totalConInteres = frances
+                  ? montoOriginal
+                  : (d.tasa_interes > 0 && d.plazo_meses)
+                    ? parseFloat((d.capital + (d.capital * (d.tasa_interes / 100 / 12) * d.plazo_meses)).toFixed(2))
+                    : montoOriginal
 
                 // pagado se calcula sobre el capital original (lo que refleja d.pendiente en BD)
                 const capitalPagado = Math.max(0, montoOriginal - (d.pendiente || 0))
                 const cuotasPagadas = d.pagadas || 0
                 const totalCuotas = d.plazo_meses || 1
                 const pct = totalCuotas > 0 ? Math.min(100, Math.round((cuotasPagadas / totalCuotas) * 100)) : 0
-                const pagado = parseFloat(((pct / 100) * totalConInteres).toFixed(2))
+                const pagado = frances
+                  ? Math.max(0, parseFloat((montoOriginal - (d.pendiente || 0)).toFixed(2)))
+                  : parseFloat(((pct / 100) * totalConInteres).toFixed(2))
                 const tieneProgreso = totalConInteres > 0
 
 
@@ -855,6 +866,11 @@ export default function DeudasPage() {
                           {d.plazo_meses && (
                             <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                               {d.pagadas || 0}/{d.plazo_meses} cuotas
+                            </span>
+                          )}
+                          {(d.tasa_interes > 0 || d.tae > 0) && (
+                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                              {d.tasa_interes > 0 ? `TIN ${d.tasa_interes}%` : ''}{d.tasa_interes > 0 && d.tae > 0 ? ' · ' : ''}{d.tae > 0 ? `TAE ${d.tae}%` : ''}
                             </span>
                           )}
                           {!d.plazo_meses && d.tipo_deuda === 'prestamo' && (
@@ -1450,13 +1466,33 @@ export default function DeudasPage() {
                     {/* Input de tasa */}
                     <div>
                       <label className="ff-label">
-                        Tasa {formPrestamo.periodo_tasa === 'mensual' ? 'mensual' : 'anual'} (%)
+                        TIN {formPrestamo.periodo_tasa === 'mensual' ? 'mensual' : 'anual'} (%)
                       </label>
                       <input className="ff-input" type="number" min="0" step="0.01"
-                        placeholder={formPrestamo.periodo_tasa === 'mensual' ? 'Ej: 2.5' : 'Ej: 24'}
+                        placeholder={formPrestamo.periodo_tasa === 'mensual' ? 'Ej: 0.65' : 'Ej: 7.95'}
                         value={formPrestamo.tasa_interes}
                         onChange={e => setFormPrestamo(p => ({ ...p, tasa_interes: e.target.value }))} />
+                      <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>
+                        El TIN de tu contrato. Con él se calcula la cuota (sistema francés, como los bancos).
+                      </p>
                     </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="ff-label">TAE (%) opcional</label>
+                        <input className="ff-input" type="number" min="0" step="0.01" placeholder="Ej: 9.12"
+                          value={formPrestamo.tae}
+                          onChange={e => setFormPrestamo(p => ({ ...p, tae: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className="ff-label">Comisión apertura</label>
+                        <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00"
+                          value={formPrestamo.comision_apertura}
+                          onChange={e => setFormPrestamo(p => ({ ...p, comision_apertura: e.target.value }))} />
+                      </div>
+                    </div>
+                    <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>
+                      La TAE incluye comisiones y sirve para comparar préstamos; es informativa.
+                    </p>
 
                     {/* Preview: muestra equivalencia entre anual y mensual */}
                     {formPrestamo.tasa_interes && parseFloat(formPrestamo.tasa_interes) > 0 && (
@@ -1509,6 +1545,13 @@ export default function DeudasPage() {
                     <input className="ff-input" type="number" min="1" placeholder="Ej: 48"
                       value={formPrestamo.plazo_meses}
                       onChange={e => setFormPrestamo(p => ({ ...p, plazo_meses: e.target.value }))} />
+                    <label className="ff-label mt-3 block">Cuota del contrato (opcional)</label>
+                    <input className="ff-input" type="number" min="0" step="0.01" placeholder="Si la sabes, ponla exacta"
+                      value={formPrestamo.cuota_contrato}
+                      onChange={e => setFormPrestamo(p => ({ ...p, cuota_contrato: e.target.value }))} />
+                    <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>
+                      Si la dejas vacía, se calcula con el TIN y el plazo.
+                    </p>
                   </div>
                 )}
               </div>
@@ -1522,9 +1565,11 @@ export default function DeudasPage() {
                   ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa)
                   : 0
                 const tasaMensual = tasaAnual / 100 / 12
-                const interesTotal = capital * tasaMensual * meses
-                const totalAPagar = capital + interesTotal
-                const cuota = calcularCuota(capital, tasaAnual, meses)
+                const cuotaContrato = parseFloat(formPrestamo.cuota_contrato) || 0
+                const cuota = cuotaContrato > 0 ? cuotaContrato : calcularCuotaFrances(capital, tasaAnual, meses)
+                const totalAPagar = cuota * meses
+                const interesTotal = Math.max(0, totalAPagar - capital)
+                const comision = parseFloat(formPrestamo.comision_apertura) || 0
 
                 return (
                   <div className="rounded-xl overflow-hidden text-[10px]"
@@ -1538,7 +1583,7 @@ export default function DeudasPage() {
                       </span>
                     </div>
                     {/* Fila interés total (solo si hay interés) */}
-                    {formPrestamo.tiene_interes && tasaMensual > 0 && (
+                    {interesTotal > 0.01 && (
                       <div className="flex items-center justify-between px-3 py-2 border-t"
                         style={{
                           borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)',
@@ -1563,6 +1608,15 @@ export default function DeudasPage() {
                         {formatCurrency(totalAPagar)}
                       </span>
                     </div>
+                    {comision > 0 && (
+                      <div className="flex items-center justify-between px-3 py-2 border-t"
+                        style={{ borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Coste total con comisión</span>
+                        <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                          {formatCurrency(totalAPagar + comision)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )
               })()}
