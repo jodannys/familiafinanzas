@@ -486,12 +486,6 @@ export default function TarjetasPage() {
                   </div>
                 </div>
 
-                {esDebito && (
-                  <p className="text-[10px] mb-3 px-1" style={{ color: 'var(--text-muted)' }}>
-                    El dinero sale directo de tu cuenta: no genera deuda. Registra sus compras como gasto con método «Débito».
-                  </p>
-                )}
-
                 {/* Barra de uso */}
                 {!esDebito && (<>
                 <div className="space-y-2 mb-4">
