@@ -114,6 +114,7 @@ export default function AgendaPage() {
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [editingNota, setEditingNota] = useState(null)
+  const [detalle, setDetalle] = useState(null) // nota abierta en detalle
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({ titulo: '', fecha: '', tipo: 'recordatorio', color: 'var(--accent-terra)' })
   const { theme } = useTheme()
@@ -259,8 +260,9 @@ export default function AgendaPage() {
             {nota.completado && <Check size={13} style={{ color: nota.color }} />}
           </button>
         )}
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium truncate" style={{
+        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => setDetalle(nota)} role="button" tabIndex={0}
+          onKeyDown={e => e.key === 'Enter' && setDetalle(nota)}>
+          <p className="text-sm font-medium line-clamp-2 break-words" style={{
             color: 'var(--text-primary)',
             textDecoration: nota.completado ? 'line-through' : 'none',
             opacity: nota.completado ? 0.45 : 1,
@@ -592,8 +594,9 @@ export default function AgendaPage() {
                           opacity: nota.completado ? 0.55 : 1,
                         }}>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold"
+                          <div className="flex-1 min-w-0 cursor-pointer" onClick={() => setDetalle(nota)} role="button" tabIndex={0}
+                            onKeyDown={e => e.key === 'Enter' && setDetalle(nota)}>
+                            <p className="text-sm font-semibold line-clamp-2 break-words"
                               style={{ color: 'var(--text-primary)', textDecoration: nota.completado ? 'line-through' : 'none' }}>
                               {nota.titulo}
                             </p>
@@ -707,12 +710,75 @@ export default function AgendaPage() {
         </div>
       )}
 
+      {/* Modal detalle: texto completo de la nota */}
+      <Modal open={!!detalle} onClose={() => setDetalle(null)} title={detalle?._auto ? 'Pago de deuda' : 'Detalle de la nota'} size="sm">
+        {detalle && (() => {
+          const tipo = TIPOS.find(t => t.id === detalle.tipo) || TIPOS[3]
+          const actual = notas.find(n => n.id === detalle.id) || detalle // refleja cambios (completar)
+          return (
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span style={{
+                  fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em',
+                  padding: '3px 8px', borderRadius: 999,
+                  background: `color-mix(in srgb, ${tipo.color} 14%, transparent)`, color: tipo.color,
+                }}>
+                  {detalle._auto ? '⚡ Auto · ' : ''}{tipo.label}
+                </span>
+                <span className="text-xs capitalize" style={{ color: 'var(--text-muted)' }}>{formatFechaRelativa(detalle.fecha)}</span>
+                {actual.completado && !detalle._auto && (
+                  <span className="text-[10px] font-semibold" style={{ color: 'var(--accent-green)' }}>✓ Completada</span>
+                )}
+                {detalle._auto && <EstadoLetra estado={detalle._estado} />}
+              </div>
+
+              <p className="text-sm whitespace-pre-wrap break-words" style={{
+                color: 'var(--text-primary)', lineHeight: 1.5,
+                padding: '12px 14px', borderRadius: 14,
+                background: `color-mix(in srgb, ${detalle.color} 7%, var(--bg-secondary))`,
+                border: `1px solid color-mix(in srgb, ${detalle.color} 18%, transparent)`,
+                maxHeight: '50vh', overflowY: 'auto',
+              }}>
+                {detalle.titulo}
+              </p>
+
+              {detalle._cuota > 0 && (
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  Cuota: <b>{formatCurrency(detalle._cuota)}</b>
+                </p>
+              )}
+
+              {detalle._auto ? (
+                <a href="/deudas" className="ff-btn-primary text-center" style={{ textDecoration: 'none' }}>Ver en Deudas</a>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <button type="button" className="ff-btn-ghost flex items-center justify-center gap-1.5"
+                    onClick={() => handleToggle(actual)}>
+                    <Check size={13} /> {actual.completado ? 'Pendiente' : 'Completar'}
+                  </button>
+                  <button type="button" className="ff-btn-ghost flex items-center justify-center gap-1.5"
+                    onClick={() => { const n = actual; setDetalle(null); abrirModalEditar(n) }}>
+                    <Pencil size={13} /> Editar
+                  </button>
+                  <button type="button" className="ff-btn-ghost flex items-center justify-center gap-1.5"
+                    style={{ color: 'var(--accent-rose)' }}
+                    onClick={async () => { const n = actual; setDetalle(null); await handleDelete(n) }}>
+                    <Trash2 size={13} /> Eliminar
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })()}
+      </Modal>
+
       {/* Modal nueva / editar nota */}
       <Modal open={modal} onClose={cerrarModal} title={editingNota ? 'Editar nota' : 'Nueva nota'} size="sm">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
             <label className="ff-label">Título</label>
-            <input className="ff-input" type="text" placeholder="¿Qué necesitas recordar?" required autoFocus
+            <textarea className="ff-input" placeholder="¿Qué necesitas recordar?" required autoFocus rows={3}
+              style={{ resize: 'vertical', minHeight: 72, lineHeight: 1.4 }}
               value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} />
           </div>
 
