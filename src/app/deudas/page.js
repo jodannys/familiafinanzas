@@ -8,10 +8,11 @@ import CustomSelect from '@/components/ui/CustomSelect'
 import {
   Plus, Loader2, Trash2, CreditCard, Landmark,
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle,
-  ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical
+  ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users
 } from 'lucide-react'
 import { fechaHoy, diasHastaPago, proximaLetra } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
+import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -66,10 +67,13 @@ function urgenciaColor(dias) {
 }
 
 const TIPO_CONFIG = {
-  tarjeta: { label: 'Tarjeta', icon: CreditCard, color: 'var(--accent-violet)' },
-  prestamo: { label: 'Préstamo', icon: Landmark, color: 'var(--accent-rose)' },
-  cuota: { label: 'Cuota', icon: Calendar, color: 'var(--accent-terra)' },
+  tarjeta: { label: 'Tarjeta', icon: CreditCard, color: 'var(--accent-violet)', desc: 'Compras con tarjeta de crédito' },
+  financiacion: { label: 'Financiación', icon: ShoppingBag, color: 'var(--accent-blue)', desc: 'Compra a plazos: coche, Klarna…' },
+  prestamo: { label: 'Préstamo', icon: Landmark, color: 'var(--accent-rose)', desc: 'Dinero que prestaste o te prestaron' },
+  cuota: { label: 'Cuota', icon: Calendar, color: 'var(--accent-terra)', desc: 'Pago fijo mensual' },
 }
+const esTipoPrestamo = (t) => t === 'prestamo' || t === 'financiacion'
+const CATEGORIA_LABEL = { basicos: 'Básicos', deseo: 'Estilo de vida' }
 
 function IconBtn({ onClick, title, bg, color, children }) {
   return (
@@ -149,9 +153,9 @@ export default function DeudasPage() {
 
   const defaultColor = () => themeColors[0] || 'var(--accent-green)'
 
-  const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
-  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
-  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '' })
+  const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
+  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
+  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
 
   const {
     deudas, movimientos, misTarjetas,
@@ -173,6 +177,9 @@ export default function DeudasPage() {
   const [formCuota, setFormCuota] = useState(makeFormCuota)
 
   const { confirmProps, showConfirm } = useConfirm()
+  const { opcionesQuien, defaultQuien } = useQuien()
+  const hayVariosMiembros = opcionesQuien.length > 1
+  const [filtroQuien, setFiltroQuien] = useState('todos')
 
   const [calView, setCalView] = useState(() => { const d = new Date(); return { month: d.getMonth(), year: d.getFullYear() } })
   const [selectedDay, setSelectedDay] = useState(null)
@@ -214,7 +221,7 @@ export default function DeudasPage() {
       const total = num(formTarjeta.monto_compra), n = parseInt(formTarjeta.num_cuotas) || 1
       return { cuota: total / n, total }
     }
-    if (tipo === 'prestamo') {
+    if (esTipoPrestamo(tipo)) {
       const capital = num(formPrestamo.capital), n = formPrestamo.plazo_libre ? 0 : (parseInt(formPrestamo.plazo_meses) || 0)
       const tasa = formPrestamo.tiene_interes ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa) : 0
       const cuota = num(formPrestamo.cuota_contrato) || (n ? calcularCuotaFrances(capital, tasa, n) : 0)
@@ -251,12 +258,12 @@ export default function DeudasPage() {
 
   function abrirEdicion(d) {
     setEditandoId(d.id)
-    setTipoSeleccionado(d.tipo_deuda || 'tarjeta')
+    setTipoSeleccionado(TIPO_CONFIG[d.tipo_deuda] ? d.tipo_deuda : 'tarjeta')
     const c = d.color || defaultColor()
     const tipoDeudor = d.tipo || 'debo'
     if (d.tipo_deuda === 'tarjeta') {
       setFormTarjeta({
-        tipo_deuda: 'tarjeta', tipo: tipoDeudor, emoji: d.emoji || '💳', nombre: d.nombre || '',
+        tipo_deuda: 'tarjeta', tipo: tipoDeudor, emoji: d.emoji || '💳', nombre: d.nombre || '', quien: d.quien || '',
         descripcion: d.descripcion || '',
         categoria: d.categoria || 'deseo', tarjeta_id: d.perfil_tarjeta_id || '',
         limite: d.limite?.toString() || '', monto_compra: d.capital?.toString() || '',
@@ -265,13 +272,13 @@ export default function DeudasPage() {
         dia_corte: d.dia_corte?.toString() || '',
         fecha_operacion: d.fecha_primer_pago || fechaHoy(), color: c, telefono: d.telefono || '',
       })
-    } else if (d.tipo_deuda === 'prestamo') {
+    } else if (esTipoPrestamo(d.tipo_deuda)) {
       const tasaGuardada = d.tasa_interes || d.tasa || 0
       // Si la cuota guardada no coincide con la calculada, es la cuota del contrato
       const cuotaCalc = d.plazo_meses ? calcularCuotaFrances(d.capital || 0, tasaGuardada, d.plazo_meses) : 0
       const cuotaContrato = esFrances(d) && d.cuota && Math.abs(d.cuota - cuotaCalc) > 0.01 ? d.cuota.toString() : ''
       setFormPrestamo({
-        tipo_deuda: 'prestamo', tipo: tipoDeudor, emoji: d.emoji || '🏦', nombre: d.nombre || '',
+        tipo_deuda: d.tipo_deuda, tipo: tipoDeudor, emoji: d.emoji || '🏦', nombre: d.nombre || '', quien: d.quien || '',
         descripcion: d.descripcion || '',
         categoria: d.categoria || 'basicos', capital: d.capital?.toString() || '',
         tasa_interes: tasaGuardada.toString(),
@@ -286,7 +293,7 @@ export default function DeudasPage() {
       })
     } else {
       setFormCuota({
-        tipo_deuda: 'cuota', tipo: tipoDeudor, emoji: d.emoji || '📅', nombre: d.nombre || '',
+        tipo_deuda: 'cuota', tipo: tipoDeudor, emoji: d.emoji || '📅', nombre: d.nombre || '', quien: d.quien || '',
         descripcion: d.descripcion || '',
         categoria: d.categoria || 'deseo', monto: d.cuota?.toString() || '',
         num_cuotas: d.plazo_meses ? d.plazo_meses.toString() : '',
@@ -310,17 +317,18 @@ export default function DeudasPage() {
 
   async function handleSaveDeuda(e) {
     e.preventDefault()
+    const conQuien = f => ({ ...f, quien: f.quien || (hayVariosMiembros ? defaultQuien : '') })
     // Antes de guardar, convertimos la tasa al valor anual que espera el hook
     const formPrestamoNormalizado = {
-      ...formPrestamo,
+      ...conQuien(formPrestamo),
       tasa_interes: formPrestamo.tiene_interes
         ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa).toString()
         : '0',
     }
     const resultado = await guardarDeuda({
-      editandoId, tipoSeleccionado, formTarjeta,
+      editandoId, tipoSeleccionado, formTarjeta: conQuien(formTarjeta),
       formPrestamo: formPrestamoNormalizado,
-      formCuota,
+      formCuota: conQuien(formCuota),
     })
     if (resultado) {
       setModalDeuda(false)
@@ -360,8 +368,14 @@ export default function DeudasPage() {
     eliminarDeuda(id, { cardActiva, setCardActiva, expandido, setExpandido, tablaVisible, setTablaVisible, showConfirm })
   }
 
-  const { activas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, vencenProximo } = calcularEstadisticas(deudas, movimientos)
-  const numSaldadas = deudas.length - activas.length
+  // Filtro por responsable (las deudas sin responsable cuentan como "Ambos")
+  const deudasFiltradas = filtroQuien === 'todos' ? deudas : deudas.filter(d => (d.quien || 'Ambos') === filtroQuien)
+  // Los totales siguen al mes elegido en el calendario
+  const {
+    activas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, letrasPendientes,
+    vencenProximo, esMesActual, esFuturo,
+  } = calcularEstadisticas(deudasFiltradas, movimientos, { mes: calView.month + 1, año: calView.year })
+  const numSaldadas = deudasFiltradas.length - activas.length
 
   // ─── CALENDARIO ───────────────────────────────────────────────────────────
 
@@ -475,7 +489,42 @@ export default function DeudasPage() {
         </div>
       )}
 
-      {/* Stats */}
+      {/* ── Filtro por responsable ── */}
+      {hayVariosMiembros && deudas.length > 0 && (
+        <div className="flex items-center gap-1.5 mb-3 overflow-x-auto custom-scroll">
+          <Users size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          {[{ id: 'todos', label: 'Todos' }, ...opcionesQuien].map(o => (
+            <button key={o.id} type="button" onClick={() => setFiltroQuien(o.id)}
+              className="px-3 py-1 rounded-full text-[11px] font-semibold flex-shrink-0 transition-all"
+              style={{
+                background: filtroQuien === o.id ? 'var(--text-primary)' : 'var(--bg-secondary)',
+                color: filtroQuien === o.id ? 'var(--bg-card)' : 'var(--text-muted)',
+              }}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ── Resumen del mes elegido (cambia con las flechas) ── */}
+      <div className="flex items-center justify-between mb-2">
+        <button onClick={prevMes} aria-label="Mes anterior" className="w-7 h-7 rounded-lg flex items-center justify-center"
+          style={{ background: 'var(--bg-secondary)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+          <ChevronLeft size={13} />
+        </button>
+        <div className="text-center">
+          <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {MESES[calView.month]} {calView.year}
+          </p>
+          <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+            {esMesActual ? 'Hoy' : esFuturo ? 'Estimación si pagas lo programado' : 'Saldo al cierre del mes'}
+          </p>
+        </div>
+        <button onClick={nextMes} aria-label="Mes siguiente" className="w-7 h-7 rounded-lg flex items-center justify-center"
+          style={{ background: 'var(--bg-secondary)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
+          <ChevronRight size={13} />
+        </button>
+      </div>
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="glass-card p-3 animate-enter">
           <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo</p>
@@ -488,21 +537,32 @@ export default function DeudasPage() {
       </div>
       <div className="grid grid-cols-2 gap-2 mb-6">
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.1s' }}>
-          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Letras este mes</p>
+          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
+            Letras {esMesActual ? 'este mes' : 'del mes'}
+          </p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-terra)' }}>{formatCurrency(cuotasMes)}</p>
           {cuotasMes > 0 && (
             <p className="text-[9px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {pendienteMes > 0
-                ? <>Falta <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{formatCurrency(pendienteMes)}</span> · pagado {formatCurrency(pagadoMes)}</>
+                ? <>{esFuturo ? 'Por pagar' : 'Falta'} <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{formatCurrency(pendienteMes)}</span>{pagadoMes > 0 ? <> · pagado {formatCurrency(pagadoMes)}</> : null}</>
                 : <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>✓ Todo pagado</span>}
             </p>
           )}
         </div>
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.15s' }}>
-          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Vencen pronto</p>
-          <p className="text-sm font-semibold" style={{ color: vencenProximo > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
-            {vencenProximo > 0 ? `${vencenProximo} deuda${vencenProximo > 1 ? 's' : ''}` : 'Al día ✓'}
-          </p>
+          {esMesActual ? (<>
+            <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Vencen pronto</p>
+            <p className="text-sm font-semibold" style={{ color: vencenProximo > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
+              {vencenProximo > 0 ? `${vencenProximo} deuda${vencenProximo > 1 ? 's' : ''}` : 'Al día ✓'}
+            </p>
+          </>) : (<>
+            <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
+              {esFuturo ? 'Letras por pagar' : 'Letras sin pagar'}
+            </p>
+            <p className="text-sm font-semibold" style={{ color: letrasPendientes > 0 ? (esFuturo ? 'var(--accent-terra)' : 'var(--accent-rose)') : 'var(--accent-green)' }}>
+              {letrasPendientes > 0 ? `${letrasPendientes} letra${letrasPendientes > 1 ? 's' : ''}` : '✓ Ninguna'}
+            </p>
+          </>)}
         </div>
       </div>
 
@@ -668,15 +728,15 @@ export default function DeudasPage() {
             </div>
           ))}
         </div>
-      ) : vista === 'historial' && deudas.length > 0 ? (
+      ) : vista === 'historial' && deudasFiltradas.length > 0 ? (
         <HistorialDeudas
-          deudas={deudas}
+          deudas={deudasFiltradas}
           movimientos={movimientos}
           formatCurrency={formatCurrency}
           onEliminarDeuda={handleDeleteDeuda}
           onEliminarMov={handleDeleteMov}
         />
-      ) : activas.length === 0 && deudas.length > 0 ? (
+      ) : activas.length === 0 && deudasFiltradas.length > 0 ? (
         <div className="flex flex-col items-center justify-center text-center py-16 px-6">
           <p className="text-2xl mb-2">🎉</p>
           <p className="text-sm mb-4" style={{ color: 'var(--text-muted)' }}>No tienes deudas activas</p>
@@ -704,8 +764,19 @@ export default function DeudasPage() {
                 const isTabla = tablaVisible === d.id
                 const isActiva = cardActiva === d.id
                 const movsDeuda = movimientos[d.id] || []
-                const dias = diasHastaPago(d, movsDeuda)
+                const prox = proximaLetra(d, movsDeuda)
+                const dias = prox?.dias ?? null
                 const urgencia = urgenciaColor(dias)
+                const fechaProx = prox?.fecha ? prox.fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : null
+                // Un único indicador de estado de la letra (antes salían varios y se contradecían)
+                const estadoLetra = !prox?.fecha ? null
+                  : (dias <= 7)
+                    ? { bg: urgencia.bg, color: urgencia.text, label: `${urgencia.label} · ${fechaProx}` }
+                    : prox.enVentana
+                      ? { bg: 'color-mix(in srgb, var(--accent-terra) 10%, transparent)', color: 'var(--accent-terra)', label: `Extracto listo · paga antes del ${fechaProx}` }
+                      : pagadaEsteMesLetra(d, movsDeuda)
+                        ? { bg: 'color-mix(in srgb, var(--accent-green) 10%, transparent)', color: 'var(--accent-green)', label: `✓ ${d.tipo === 'medeben' ? 'Cobrada' : 'Pagada'} este mes · próxima ${fechaProx}` }
+                        : { bg: 'var(--bg-secondary)', color: 'var(--text-muted)', label: `Próximo ${d.tipo === 'medeben' ? 'cobro' : 'pago'} ${fechaProx}` }
                 const esCuota = d.tipo_deuda === 'cuota'
                 const esMeDeben = d.tipo === 'medeben'
                 const pagadaEsteMes = movsDeuda.some(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
@@ -793,54 +864,41 @@ export default function DeudasPage() {
                                 )}
                               </div>
                             )}
-                            {/* Badges */}
-                            <div className="flex flex-col gap-1 mt-1">
-                              {/* Línea 1: tipo + dirección + categoría */}
-                              <div className="flex items-center gap-1 flex-wrap">
-                                <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                                  style={{ background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`, color: cfg.color }}>
-                                  {cfg.label}
-                                </span>
+                            {/* Badges: tipo · dirección · categoría · responsable */}
+                            <div className="flex items-center gap-1 flex-wrap mt-1">
+                              <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
+                                style={{ background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`, color: cfg.color }}>
+                                {cfg.label}
+                              </span>
+                              <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
+                                style={{
+                                  background: esMeDeben
+                                    ? 'color-mix(in srgb, var(--accent-green) 12%, transparent)'
+                                    : 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
+                                  color: esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)',
+                                }}>
+                                {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
+                              </span>
+                              {d.categoria && !esMeDeben && (
                                 <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
-                                  style={{
-                                    background: esMeDeben
-                                      ? 'color-mix(in srgb, var(--accent-green) 12%, transparent)'
-                                      : 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
-                                    color: esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)',
-                                  }}>
-                                  {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
+                                  style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
+                                  {CATEGORIA_LABEL[d.categoria] || d.categoria}
                                 </span>
+                              )}
+                              {hayVariosMiembros && d.quien && d.quien !== 'Ambos' && (
                                 <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
-                                  style={{
-                                    background: d.categoria === 'basicos'
-                                      ? 'color-mix(in srgb, var(--accent-blue)  10%, transparent)'
-                                      : 'color-mix(in srgb, var(--accent-terra) 10%, transparent)',
-                                    color: d.categoria === 'basicos' ? 'var(--accent-blue)' : 'var(--accent-terra)',
-                                  }}>
-                                  {d.categoria}
+                                  style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
+                                  👤 {d.quien}
                                 </span>
-                              </div>
-                              {/* Línea 2: urgencia + pagada (solo si existen) */}
-                              {(urgencia || pagadaEsteMes) && (
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  {urgencia && (
-                                    <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
-                                      style={{ background: urgencia.bg, color: urgencia.text }}>
-                                      {urgencia.label}
-                                    </span>
-                                  )}
-                                  {pagadaEsteMes && (
-                                    <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
-                                      style={{
-                                        background: 'color-mix(in srgb, var(--accent-green) 10%, transparent)',
-                                        color: 'var(--accent-green)',
-                                      }}>
-                                      ✓ {esMeDeben ? 'Cobrada' : 'Pagada'} este mes
-                                    </span>
-                                  )}
-                                </div>
                               )}
                             </div>
+                            {/* Estado de la letra: un solo indicador */}
+                            {estadoLetra && d.estado !== 'pagada' && (
+                              <span className="inline-block text-[9px] font-semibold px-2 py-0.5 rounded-full mt-1"
+                                style={{ background: estadoLetra.bg, color: estadoLetra.color }}>
+                                {estadoLetra.label}
+                              </span>
+                            )}
                           </div> {/* ← cierra flex-1 min-w-0 */}
 
                           {/* Precio derecho */}
@@ -910,10 +968,10 @@ export default function DeudasPage() {
                               {d.tasa_interes > 0 ? `TIN ${d.tasa_interes}%` : ''}{d.tasa_interes > 0 && d.tae > 0 ? ' · ' : ''}{d.tae > 0 ? `TAE ${d.tae}%` : ''}
                             </span>
                           )}
-                          {!d.plazo_meses && d.tipo_deuda === 'prestamo' && (
+                          {!d.plazo_meses && esTipoPrestamo(d.tipo_deuda) && (
                             <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Pago flexible</span>
                           )}
-                          {d.dia_pago && (
+                          {d.dia_pago && !prox?.fecha && (
                             <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                               {esMeDeben ? 'Cobro' : 'Pago'} día {d.dia_pago}
                             </span>
@@ -933,7 +991,7 @@ export default function DeudasPage() {
                         <div className={`transition-all duration-200 overflow-hidden ${isActiva ? 'max-h-24 opacity-100 mt-3 pt-3 border-t' : 'max-h-0 opacity-0'}`}
                           style={{ borderColor: 'var(--border-glass)' }}>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            {((esCuota || (d.tipo_deuda === 'prestamo' && d.cuota > 0) || (d.tipo_deuda === 'tarjeta' && d.cuota > 0)) || (esMeDeben && (d.pendiente || 0) > 0)) && d.estado !== 'pagada' && (
+                            {((esCuota || (esTipoPrestamo(d.tipo_deuda) && d.cuota > 0) || (d.tipo_deuda === 'tarjeta' && d.cuota > 0)) || (esMeDeben && (d.pendiente || 0) > 0)) && d.estado !== 'pagada' && (
                               <button
                                 onClick={e => { e.stopPropagation(); handleMarcarPagada(d) }}
                                 disabled={saving || pagadaEsteMes}
@@ -1291,20 +1349,31 @@ export default function DeudasPage() {
         onClose={() => { setModalDeuda(false); setEditandoId(null) }}
         title={editandoId ? 'Editar Deuda' : 'Nueva Deuda'}>
 
-        {!editandoId && (
-          <div className="grid grid-cols-3 gap-2 mb-4">
-            {Object.entries(TIPO_CONFIG).map(([key, cfg]) => (
-              <button type="button" key={key}
-                onClick={() => setTipoSeleccionado(key)}
-                className="py-2.5 rounded-xl text-[10px] font-semibold uppercase transition-all"
-                style={{
-                  background: tipoSeleccionado === key ? `color-mix(in srgb, ${cfg.color} 15%, transparent)` : 'var(--bg-secondary)',
-                  color: tipoSeleccionado === key ? cfg.color : 'var(--text-muted)',
-                  border: `1px solid ${tipoSeleccionado === key ? `color-mix(in srgb, ${cfg.color} 40%, transparent)` : 'var(--border-glass)'}`,
-                }}>
-                {cfg.label}
-              </button>
-            ))}
+        {(!editandoId || esTipoPrestamo(tipoSeleccionado)) && (
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            {Object.entries(TIPO_CONFIG)
+              // Al editar solo se puede cambiar entre Financiación y Préstamo (mismo formulario)
+              .filter(([key]) => !editandoId || esTipoPrestamo(key))
+              .map(([key, cfg]) => {
+                const Icon = cfg.icon
+                const sel = tipoSeleccionado === key
+                return (
+                  <button type="button" key={key}
+                    onClick={() => {
+                      setTipoSeleccionado(key)
+                      if (key === 'financiacion') setFormPrestamo(p => ({ ...p, tipo: 'debo', emoji: p.emoji === '🏦' ? '🛒' : p.emoji }))
+                    }}
+                    className="py-2 px-2.5 rounded-xl text-left transition-all"
+                    style={{
+                      background: sel ? `color-mix(in srgb, ${cfg.color} 15%, transparent)` : 'var(--bg-secondary)',
+                      color: sel ? cfg.color : 'var(--text-muted)',
+                      border: `1px solid ${sel ? `color-mix(in srgb, ${cfg.color} 40%, transparent)` : 'var(--border-glass)'}`,
+                    }}>
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase"><Icon size={12} /> {cfg.label}</span>
+                    <span className="block text-[9px] font-normal mt-0.5 opacity-80">{cfg.desc}</span>
+                  </button>
+                )
+              })}
           </div>
         )}
 
@@ -1313,6 +1382,8 @@ export default function DeudasPage() {
           {tipoSeleccionado === 'tarjeta' && (
             <div className="space-y-4">
               <TipoDeudorToggle value={formTarjeta.tipo} onChange={v => setFormTarjeta(p => ({ ...p, tipo: v }))} />
+              <SelectorQuien value={formTarjeta.quien} onChange={v => setFormTarjeta(p => ({ ...p, quien: v }))}
+                opciones={opcionesQuien} esMeDeben={formTarjeta.tipo === 'medeben'} />
               {!editandoId && misTarjetas.length > 0 && (
                 <div className="p-3 rounded-2xl border border-dashed"
                   style={{
@@ -1452,9 +1523,13 @@ export default function DeudasPage() {
           )}
 
           {/* ── PRÉSTAMO ── */}
-          {tipoSeleccionado === 'prestamo' && (
+          {esTipoPrestamo(tipoSeleccionado) && (
             <div className="space-y-4">
-              <TipoDeudorToggle value={formPrestamo.tipo} onChange={v => setFormPrestamo(p => ({ ...p, tipo: v }))} />
+              {tipoSeleccionado === 'prestamo' && (
+                <TipoDeudorToggle value={formPrestamo.tipo} onChange={v => setFormPrestamo(p => ({ ...p, tipo: v }))} />
+              )}
+              <SelectorQuien value={formPrestamo.quien} onChange={v => setFormPrestamo(p => ({ ...p, quien: v }))}
+                opciones={opcionesQuien} esMeDeben={formPrestamo.tipo === 'medeben' && tipoSeleccionado === 'prestamo'} />
               <div className="grid grid-cols-4 gap-3">
                 <div>
                   <label className="ff-label">Emoji</label>
@@ -1462,8 +1537,8 @@ export default function DeudasPage() {
                     value={formPrestamo.emoji} onChange={e => setFormPrestamo(p => ({ ...p, emoji: e.target.value }))} />
                 </div>
                 <div className="col-span-3">
-                  <label className="ff-label">Nombre del préstamo</label>
-                  <input className="ff-input" required placeholder="Ej: Préstamo Juan..."
+                  <label className="ff-label">{tipoSeleccionado === 'financiacion' ? '¿Qué financiaste?' : 'Nombre del préstamo'}</label>
+                  <input className="ff-input" required placeholder={tipoSeleccionado === 'financiacion' ? 'Ej: Coche BBVA, Klarna batidora…' : 'Ej: Préstamo Juan...'}
                     value={formPrestamo.nombre} onChange={e => setFormPrestamo(p => ({ ...p, nombre: e.target.value }))} />
                 </div>
               </div>
@@ -1472,11 +1547,11 @@ export default function DeudasPage() {
                 <input className="ff-input" placeholder="Ej: Motivo salud, para renovar casa..."
                   value={formPrestamo.descripcion} onChange={e => setFormPrestamo(p => ({ ...p, descripcion: e.target.value }))} />
               </div>
-              {formPrestamo.tipo !== 'medeben' && (
+              {(formPrestamo.tipo !== 'medeben' || tipoSeleccionado === 'financiacion') && (
                 <CategoriaToggle value={formPrestamo.categoria} onChange={v => setFormPrestamo(p => ({ ...p, categoria: v }))} />
               )}
               <div>
-                <label className="ff-label">Capital prestado</label>
+                <label className="ff-label">{tipoSeleccionado === 'financiacion' ? 'Importe financiado' : 'Capital prestado'}</label>
                 <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00" required
                   value={formPrestamo.capital} onChange={e => setFormPrestamo(p => ({ ...p, capital: e.target.value }))} />
               </div>
@@ -1736,6 +1811,8 @@ export default function DeudasPage() {
           {tipoSeleccionado === 'cuota' && (
             <div className="space-y-4">
               <TipoDeudorToggle value={formCuota.tipo} onChange={v => setFormCuota(p => ({ ...p, tipo: v }))} />
+              <SelectorQuien value={formCuota.quien} onChange={v => setFormCuota(p => ({ ...p, quien: v }))}
+                opciones={opcionesQuien} esMeDeben={formCuota.tipo === 'medeben'} />
               <div className="px-3 py-2.5 rounded-xl text-[10px] leading-relaxed"
                 style={{
                   background: 'color-mix(in srgb, var(--accent-terra) 8%, transparent)',
@@ -2031,6 +2108,36 @@ function CategoriaToggle({ value, onChange }) {
           {c.l}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** ¿La letra del mes en curso está pagada? (para el indicador de estado) */
+function pagadaEsteMesLetra(d, movs) {
+  const now = new Date()
+  return (movs || []).some(m => m.tipo === 'pago' && m.mes === now.getMonth() + 1 && m.año === now.getFullYear())
+}
+
+/** Selector "¿Quién paga? / ¿A quién se le cobra?" — solo si el hogar tiene varios miembros */
+function SelectorQuien({ value, onChange, opciones, esMeDeben }) {
+  if (!opciones || opciones.length <= 1) return null
+  const actual = value || 'Ambos'
+  return (
+    <div>
+      <label className="ff-label mb-1.5 block">{esMeDeben ? '¿Quién lo cobra?' : '¿Quién paga esta deuda?'}</label>
+      <div className="flex gap-1.5 flex-wrap">
+        {opciones.map(o => (
+          <button key={o.id} type="button" onClick={() => onChange(o.id)}
+            className="px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all"
+            style={{
+              background: actual === o.id ? 'color-mix(in srgb, var(--accent-blue) 14%, transparent)' : 'var(--bg-secondary)',
+              color: actual === o.id ? 'var(--accent-blue)' : 'var(--text-muted)',
+              border: `1px solid ${actual === o.id ? 'color-mix(in srgb, var(--accent-blue) 35%, transparent)' : 'var(--border-glass)'}`,
+            }}>
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

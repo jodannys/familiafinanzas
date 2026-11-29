@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago, mesesAbonoPrevio, esAbonoPrevio } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago, mesesAbonoPrevio, esAbonoPrevio, rangoLetras } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
 import { guardarTolerante } from '@/lib/guardarTolerante'
 
@@ -38,7 +38,7 @@ export function baseTotalDeuda(d) {
 // Columnas que se pueden omitir si falta la migración. sistema_amortizacion solo es
 // imprescindible en préstamos con interés (cambia cómo se calcula lo pendiente).
 function columnasOpcionales(payload) {
-  const cols = ['dia_corte', 'tae', 'comision_apertura']
+  const cols = ['dia_corte', 'tae', 'comision_apertura', 'quien']
   if (!(payload.tasa > 0)) cols.push('sistema_amortizacion')
   return cols
 }
@@ -131,19 +131,77 @@ export function generarTablaAmortizacion(deuda, movs = []) {
 }
 // ─── Estadísticas derivadas ───────────────────────────────────────────────────
 
-export function calcularEstadisticas(deudas, movimientos) {
+/** 'YYYY-MM-DD' del último día de un mes (mes0 = 0-11). */
+function finDeMesStr(año, mes0) {
+  const d = new Date(año, mes0 + 1, 0)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Saldo de una deuda al final de un mes.
+ * - Mes actual: lo pendiente hoy.
+ * - Meses pasados: pendiente actual + pagos hechos después de ese mes − cargos posteriores.
+ * - Meses futuros: estimación, suponiendo que pagas las letras programadas hasta ese mes.
+ */
+export function saldoDeudaEnMes(d, movs = [], año, mes0, hoy = new Date()) {
+  const cur = hoy.getFullYear() * 12 + hoy.getMonth()
+  const idx = año * 12 + mes0
+  const fin = finDeMesStr(año, mes0)
+  // Si la deuda aún no existía en ese mes, no cuenta.
+  // (Se contrata como mucho un mes antes del primer pago.)
+  const idxDe = (str) => { const [y, m] = str.split('-').map(Number); return y * 12 + m - 1 }
+  const inicios = []
+  if (d.fecha_primer_pago) inicios.push(idxDe(d.fecha_primer_pago) - 1)
+  if (d.created_at) inicios.push(idxDe(d.created_at.slice(0, 10)))
+  if (inicios.length && idx < Math.min(...inicios)) return 0
+  const pendiente = d.estado === 'pagada' ? 0 : (parseFloat(d.pendiente) || 0)
+  if (idx === cur) return pendiente
+  if (idx < cur) {
+    let saldo = pendiente
+    movs.forEach(m => {
+      const monto = parseFloat(m.monto) || 0
+      if (m.tipo === 'pago') {
+        if (!m.mes) return // abono previo sin mes: ya estaba pagado
+        const idxPago = m.año * 12 + (m.mes - 1)
+        if (idxPago > idx) saldo += monto
+      } else if (m.tipo === 'cargo' && m.fecha && m.fecha > fin) {
+        saldo -= monto
+      }
+    })
+    return Math.max(0, saldo)
+  }
+  // Futuro: restar las letras pendientes desde este mes hasta el mes elegido
+  let saldo = pendiente
+  const { end } = rangoLetras(d)
+  for (let i = cur; i <= idx && saldo > 0; i++) {
+    const y = Math.floor(i / 12), m0 = i % 12
+    if (tieneLetraEnMes(d, y, m0) && !pagoEnMes(movs, m0 + 1, y)) {
+      // La última letra liquida lo que quede (p. ej. una última cuota algo mayor)
+      saldo -= i === end ? saldo : Math.min(d.cuota || 0, saldo)
+    }
+  }
+  return Math.max(0, saldo)
+}
+
+/**
+ * Estadísticas de Deudas para un mes (por defecto el actual).
+ * @param {{ mes: number, año: number }} ref - mes 1-12
+ */
+export function calcularEstadisticas(deudas, movimientos, ref) {
   const now = new Date()
-  const mes = now.getMonth() + 1
-  const año = now.getFullYear()
+  const mes = ref?.mes || now.getMonth() + 1
+  const año = ref?.año || now.getFullYear()
+  const esMesActual = mes === now.getMonth() + 1 && año === now.getFullYear()
 
   const activas = deudas.filter(d => d.estado !== 'pagada')
   const deboActivas = activas.filter(d => d.tipo !== 'medeben')
   const meDebenActivas = activas.filter(d => d.tipo === 'medeben')
 
-  const totalDebo = deboActivas.reduce((s, d) => s + (d.pendiente || 0), 0)
-  const totalMeDeben = meDebenActivas.reduce((s, d) => s + (d.pendiente || 0), 0)
+  const saldo = (lista) => lista.reduce((s, d) => s + saldoDeudaEnMes(d, movimientos[d.id] || [], año, mes - 1, now), 0)
+  const totalDebo = saldo(deudas.filter(d => d.tipo !== 'medeben'))
+  const totalMeDeben = saldo(deudas.filter(d => d.tipo === 'medeben'))
 
-  // Letras del mes: lo programado para este mes (pagado + pendiente)
+  // Letras del mes elegido: lo programado (pagado + pendiente)
   const deboTodas = deudas.filter(d => d.tipo !== 'medeben')
   const pagadoMes = deboTodas.reduce((s, d) => s + (movimientos[d.id] || [])
     .filter(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
@@ -158,7 +216,12 @@ export function calcularEstadisticas(deudas, movimientos) {
     return dias !== null && dias <= 7
   }).length
 
-  return { activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, letrasPendientes: letrasPendientes.length, vencenProximo, mes, año }
+  return {
+    activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben,
+    cuotasMes, pagadoMes, pendienteMes, letrasPendientes: letrasPendientes.length,
+    vencenProximo, mes, año, esMesActual,
+    esFuturo: año * 12 + mes > now.getFullYear() * 12 + now.getMonth() + 1,
+  }
 }
 
 // ─── Abono previo ─────────────────────────────────────────────────────────────
@@ -280,7 +343,7 @@ export function useDeudas() {
         fecha_primer_pago: f.fecha_operacion || null,
         telefono: f.telefono || null,
       }
-    } else if (tipoSeleccionado === 'prestamo') {
+    } else if (tipoSeleccionado === 'prestamo' || tipoSeleccionado === 'financiacion') {
       const f = formPrestamo
       const capital = parseFloat(f.capital) || 0
       if (!capital || capital <= 0) {
@@ -298,7 +361,8 @@ export function useDeudas() {
       // Total a pagar = cuota × plazo (incluye intereses)
       const total = meses ? parseFloat((cuota * meses).toFixed(2)) : capital
       payload = {
-        tipo_deuda: 'prestamo', tipo: f.tipo, emoji: f.emoji, nombre: f.nombre,
+        // Financiación (compras a plazos, coche, Klarna…) siempre es "debo"
+        tipo_deuda: tipoSeleccionado, tipo: tipoSeleccionado === 'financiacion' ? 'debo' : f.tipo, emoji: f.emoji, nombre: f.nombre,
         descripcion: f.descripcion || null,
         categoria: f.categoria, capital, monto: total, pendiente: total,
         sistema_amortizacion: 'frances',
@@ -333,7 +397,7 @@ export function useDeudas() {
           await supabase.from('movimientos').insert([{
             tipo: tipoMov, categoria: 'deuda',
             descripcion: f.nombre || `Pago letra: ${deudaOrigen.nombre}`,
-            monto, fecha: fechaHoy(), quien: 'Ambos',
+            monto, fecha: fechaHoy(), quien: deudaOrigen.quien || 'Ambos',
             deuda_id: f.deuda_origen_id,
             // 🔴 FIX: la RPC puede devolver objeto o array; normalizamos siempre
             deuda_movimiento_id: (Array.isArray(dmData) ? dmData[0]?.id : dmData?.id) || null,
@@ -364,6 +428,12 @@ export function useDeudas() {
       }
     }
 
+    // Responsable (quién paga / a quién se cobra)
+    {
+      const fq = tipoSeleccionado === 'tarjeta' ? formTarjeta : (tipoSeleccionado === 'prestamo' || tipoSeleccionado === 'financiacion') ? formPrestamo : formCuota
+      if (fq.quien) payload.quien = fq.quien
+    }
+
     if (editandoId) {
       // Al editar NO se pierde el progreso: el pendiente se recalcula con los pagos y cargos ya registrados
       const movsD = movimientos[editandoId] || []
@@ -384,7 +454,7 @@ export function useDeudas() {
       if (err) { setError(mensajeError(err)); setSaving(false); return false }
     } else {
       // Abono previo: lo ya pagado antes de usar la app (no afecta a tus ingresos actuales)
-      const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : tipoSeleccionado === 'prestamo' ? formPrestamo : formCuota
+      const f = tipoSeleccionado === 'tarjeta' ? formTarjeta : (tipoSeleccionado === 'prestamo' || tipoSeleccionado === 'financiacion') ? formPrestamo : formCuota
       let cuotasPrevias = Math.max(0, parseInt(f.cuotas_previas) || 0)
       if (payload.plazo_meses) cuotasPrevias = Math.min(cuotasPrevias, payload.plazo_meses)
       // Si solo indicas las cuotas pagadas, el importe es cuota × cuotas
@@ -453,7 +523,7 @@ export function useDeudas() {
       descripcion: deuda.tipo === 'medeben'
         ? `Cobro deuda: ${deuda.nombre}`
         : `Pago letra: ${deuda.nombre}`,
-      monto, fecha: hoy, quien: 'Ambos',
+      monto, fecha: hoy, quien: deuda.quien || 'Ambos',
       deuda_id: deuda.id,
       deuda_movimiento_id: dmId,
     }]).select()
@@ -552,7 +622,7 @@ export function useDeudas() {
           descripcion: deuda.tipo === 'medeben'
             ? `Cobro deuda: ${deuda.nombre}`
             : `Pago letra: ${deuda.nombre}`,
-          monto, fecha: formMov.fecha, quien: 'Ambos',
+          monto, fecha: formMov.fecha, quien: deuda.quien || 'Ambos',
           deuda_id: deuda.id,
           // 🔴 FIX: usamos movId normalizado
           deuda_movimiento_id: movId,

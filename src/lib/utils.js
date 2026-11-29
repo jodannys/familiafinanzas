@@ -157,7 +157,7 @@ export const fechaHoy = getFechaLocal
 
 /** Préstamo sin plazo fijo: no genera letras mensuales. */
 export function esDeudaLibre(d) {
-  return d?.tipo_deuda === 'prestamo' && !d?.plazo_meses
+  return (d?.tipo_deuda === 'prestamo' || d?.tipo_deuda === 'financiacion') && !d?.plazo_meses
 }
 
 /** ¿Hay un pago registrado que cubra el mes indicado? (mes 1-12) */
