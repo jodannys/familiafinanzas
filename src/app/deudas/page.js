@@ -506,25 +506,20 @@ export default function DeudasPage() {
         </div>
       )}
 
-      {/* ── Resumen del mes elegido (cambia con las flechas) ── */}
-      <div className="flex items-center justify-between mb-2">
-        <button onClick={prevMes} aria-label="Mes anterior" className="w-7 h-7 rounded-lg flex items-center justify-center"
-          style={{ background: 'var(--bg-secondary)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
-          <ChevronLeft size={13} />
-        </button>
-        <div className="text-center">
-          <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {MESES[calView.month]} {calView.year}
+      {/* Mes de los totales: lo controla el calendario de abajo */}
+      {!esMesActual && (
+        <div className="flex items-center justify-between mb-2 px-1">
+          <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Totales de <b style={{ color: 'var(--text-secondary)' }}>{MESES[calView.month]} {calView.year}</b>
+            {' · '}{esFuturo ? 'estimación si pagas lo programado' : 'saldo al cierre del mes'}
           </p>
-          <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
-            {esMesActual ? 'Hoy' : esFuturo ? 'Estimación si pagas lo programado' : 'Saldo al cierre del mes'}
-          </p>
+          <button type="button"
+            onClick={() => { const n = new Date(); setCalView({ month: n.getMonth(), year: n.getFullYear() }); setSelectedDay(null) }}
+            className="text-[10px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer' }}>
+            Volver a hoy
+          </button>
         </div>
-        <button onClick={nextMes} aria-label="Mes siguiente" className="w-7 h-7 rounded-lg flex items-center justify-center"
-          style={{ background: 'var(--bg-secondary)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
-          <ChevronRight size={13} />
-        </button>
-      </div>
+      )}
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="glass-card p-3 animate-enter">
           <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo</p>
@@ -756,9 +751,6 @@ export default function DeudasPage() {
           <SortableContext items={activas.map(d => d.id)} strategy={verticalListSortingStrategy}>
             <div className="space-y-3">
               {activas.map((d, i) => {
-                const diasFaltantes = d.fecha_vencimiento
-                  ? Math.ceil((new Date(d.fecha_vencimiento) - new Date()) / (1000 * 60 * 60 * 24))
-                  : null
                 const cfg = TIPO_CONFIG[d.tipo_deuda] || TIPO_CONFIG.tarjeta
                 const isExp = expandido === d.id
                 const isTabla = tablaVisible === d.id
@@ -820,20 +812,6 @@ export default function DeudasPage() {
                         className="animate-enter overflow-hidden cursor-pointer select-none"
                         style={{ animationDelay: `${i * 0.04}s`, padding: '14px 16px', opacity: isDragging ? 0.45 : 1 }}
                         onClick={() => setCardActiva(isActiva ? null : d.id)}>
-
-                        {diasFaltantes !== null && (
-                          <div className="absolute top-2 right-2">
-                            <div className="text-[9px] font-semibold px-2 py-0.5 rounded-lg uppercase tracking-tighter"
-                              style={{
-                                background: diasFaltantes <= 3
-                                  ? 'color-mix(in srgb, var(--accent-rose)  15%, transparent)'
-                                  : 'color-mix(in srgb, var(--accent-green) 15%, transparent)',
-                                color: diasFaltantes <= 3 ? 'var(--accent-rose)' : 'var(--accent-green)',
-                              }}>
-                              {diasFaltantes <= 0 ? '¡Vence hoy!' : `Vence en ${diasFaltantes}d`}
-                            </div>
-                          </div>
-                        )}
 
                         {/* ── FILA PRINCIPAL ── */}
                         <div className="flex items-start gap-2.5 mb-2.5">
