@@ -1472,8 +1472,8 @@ export default function DeudasPage() {
                       <label className="ff-label mb-1.5 block">Período de la tasa</label>
                       <div className="grid grid-cols-2 gap-2">
                         {[
-                          { v: 'anual', l: '% Anual', desc: 'Ej: 24% anual' },
-                          { v: 'mensual', l: '% Mensual', desc: 'Ej: 2% mensual' },
+                          { v: 'anual', l: '% Anual', desc: 'Lo habitual: TIN anual del contrato' },
+                          { v: 'mensual', l: '% Mensual', desc: 'Solo si te lo dan al mes' },
                         ].map(p => (
                           <button type="button" key={p.v}
                             onClick={() => setFormPrestamo(prev => ({ ...prev, periodo_tasa: p.v, tasa_interes: '' }))}
