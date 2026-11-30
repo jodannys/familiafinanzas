@@ -6,7 +6,7 @@ import {
   CheckCircle2, Info, XCircle, TriangleAlert, Gauge,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { getFlagEmoji, proximaLetra } from '@/lib/utils'
+import { getFlagEmoji, proximaLetra, cuotaVigente } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { toast } from '@/lib/toast'
 import { FinanceChart } from '@/components/ui/FinanceChart'
@@ -310,7 +310,7 @@ export default function Dashboard() {
           supabase.from('metas').select('*').order('created_at'),
           supabase.from('deudas').select('*').eq('estado', 'activa'),
           supabase.from('inversiones').select('*').order('created_at'),
-          supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+          supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año,monto').eq('tipo', 'pago'),
         ])
 
         // 🔴 FIX: capturar errores de Supabase que no lanzan excepción sino que
@@ -413,7 +413,7 @@ export default function Dashboard() {
     deudas
       .map(d => {
         const prox = proximaLetra(d, deudaMovs[d.id] || [])
-        return { ...d, dias: prox?.dias ?? null, enVentana: !!prox?.enVentana }
+        return { ...d, dias: prox?.dias ?? null, enVentana: !!prox?.enVentana, cuota: cuotaVigente(d, deudaMovs[d.id] || []) }
       })
       .filter(d => d.dias !== null && (d.dias <= 7 || d.enVentana) && !(d.dias < 0 && deudasPagadas.has(d.id)))
       .sort((a, b) => a.dias - b.dias)

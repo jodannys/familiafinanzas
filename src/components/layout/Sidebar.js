@@ -88,7 +88,7 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
     const fetchDeudas = () => {
       Promise.all([
         supabase.from('deudas').select('*').eq('estado', 'activa'),
-        supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+        supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año,monto').eq('tipo', 'pago'),
       ]).then(([{ data }, { data: movs }]) => {
         if (!data) return
         const porDeuda = {}

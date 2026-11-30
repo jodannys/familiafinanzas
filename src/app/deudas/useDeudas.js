@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { fechaHoy, diasHastaPago, tieneLetraEnMes, pagoEnMes, mesQueCubrePago, mesesAbonoPrevio, esAbonoPrevio, rangoLetras } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, tieneLetraEnMes, letraCubierta, cuotaVigente, planLetras, mesQueCubrePago, mesesAbonoPrevio, esAbonoPrevio, rangoLetras } from '@/lib/utils'
 import { arrayMove } from '@dnd-kit/sortable'
 import { guardarTolerante } from '@/lib/guardarTolerante'
 
@@ -87,33 +87,37 @@ export function generarTablaAmortizacion(deuda, movs = []) {
     : parseFloat((capitalMensual + interesMensual).toFixed(2))
   let saldoCapital = capital
 
-  let fechaBase = deuda.fecha_primer_pago
-    ? new Date(deuda.fecha_primer_pago + 'T12:00:00')
-    : new Date(deuda.created_at || Date.now())
-
+  // Mismo calendario que Agenda/Inicio (rangoLetras) y mismos pagos (incluido el abono previo)
+  const plan = planLetras(deuda, movs)
   const hoy = new Date()
-  const mesHoy = hoy.getMonth() + 1
-  const añoHoy = hoy.getFullYear()
+  let start = plan.start
+  if (!Number.isFinite(start)) start = hoy.getFullYear() * 12 + hoy.getMonth()
+  const cur = hoy.getFullYear() * 12 + hoy.getMonth()
+
+  // Letras sin pagar: sin intereses se reparte lo pendiente (la última ajusta el redondeo)
+  const libres = []
+  for (let i = 0; i < meses; i++) {
+    const k = start + i
+    if (plan.pagos[k] == null && plan.abono[k] == null) libres.push(k)
+  }
+  const pendiente = Math.max(0, parseFloat(deuda.pendiente) || 0)
+  const cuotaLibre = {}
+  libres.forEach((k, j) => {
+    if (tieneInteres) cuotaLibre[k] = cuotaBase
+    else if (j === libres.length - 1) cuotaLibre[k] = parseFloat((pendiente - plan.cuotaRestante * (libres.length - 1)).toFixed(2))
+    else cuotaLibre[k] = plan.cuotaRestante
+  })
 
   const rows = []
-
   for (let i = 0; i < meses; i++) {
-    const targetMonth = fechaBase.getMonth() + i
-    const añoNum = fechaBase.getFullYear() + Math.floor(targetMonth / 12)
-    const mesNum = ((targetMonth % 12) + 12) % 12 + 1
+    const k = start + i
+    const añoNum = Math.floor(k / 12)
+    const mesNum = (k % 12) + 1
 
-    const pagoReal = movs.find(m => m.tipo === 'pago' && m.mes === mesNum && m.año === añoNum)
-    const _montoRaw = pagoReal ? parseFloat(pagoReal.monto) : null
-    const montoPagado = _montoRaw !== null ? (isNaN(_montoRaw) ? 0 : _montoRaw) : null
-
-    const esParcial = montoPagado !== null && Math.abs(montoPagado - cuotaBase) > 0.01
-    const esPasado = añoNum < añoHoy || (añoNum === añoHoy && mesNum < mesHoy)
-
-    // Saldo = cuotas restantes × cuotaBase (lo que queda por pagar en total)
-    const cuotasRestantes = meses - (i + 1)
-    const saldo = montoPagado !== null
-      ? parseFloat((cuotasRestantes * cuotaBase).toFixed(2))           // pagó esta cuota → saldo es lo que queda
-      : parseFloat(((cuotasRestantes + 1) * cuotaBase).toFixed(2))    // no pagó → incluye esta cuota en el saldo
+    const montoPagado = plan.pagos[k] ?? plan.abono[k] ?? null
+    const esAbono = plan.pagos[k] == null && plan.abono[k] != null
+    const esParcial = montoPagado !== null && montoPagado < cuotaBase - 0.01
+    const cuotaFila = montoPagado !== null ? montoPagado : Math.max(0, cuotaLibre[k] ?? cuotaBase)
 
     // Sistema francés: interés sobre el capital vivo; el resto de la cuota amortiza capital
     let interesFila = interesMensual, capitalFila = capitalMensual
@@ -129,20 +133,37 @@ export function generarTablaAmortizacion(deuda, movs = []) {
       periodo: i + 1,
       mes: mesNum,
       año: añoNum,
-      cuota: cuotaBase,
+      cuota: cuotaFila,
+      cuotaPlan: cuotaBase,
       cuotaReal: montoPagado,
       interes: interesFila,
       capital: capitalFila,
       capitalVivo: frances ? parseFloat(saldoCapital.toFixed(2)) : null,
-      saldo,
+      saldo: 0,
       pagada: montoPagado !== null,
+      abono: esAbono,
       montoPagado,
       parcial: esParcial,
-      vencida: esPasado && montoPagado === null,
+      vencida: k < cur && montoPagado === null,
       fechaLabel: `${String(mesNum).padStart(2, '0')}/${añoNum}`,
     })
   }
+  // Saldo tras cada letra = lo que queda por pagar después de ella
+  let resto = rows.reduce((s, r) => s + r.cuota, 0)
+  rows.forEach(r => { resto -= r.cuota; r.saldo = Math.max(0, parseFloat(resto.toFixed(2))) })
   return rows
+}
+
+/** Letras pagadas y cuota que toca ahora, para la tarjeta de la deuda. */
+export function resumenLetras(deuda, movs = []) {
+  if (!deuda?.plazo_meses) return null
+  const plan = planLetras(deuda, movs)
+  if (!Number.isFinite(plan.start)) return { pagadas: deuda.pagadas || 0, total: deuda.plazo_meses, cuota: deuda.cuota || 0 }
+  return {
+    pagadas: Math.min(deuda.plazo_meses, plan.cubiertas.size),
+    total: deuda.plazo_meses,
+    cuota: plan.cuotaRestante,
+  }
 }
 // ─── Estadísticas derivadas ───────────────────────────────────────────────────
 
@@ -190,9 +211,9 @@ export function saldoDeudaEnMes(d, movs = [], año, mes0, hoy = new Date()) {
   const { end } = rangoLetras(d)
   for (let i = cur; i <= idx && saldo > 0; i++) {
     const y = Math.floor(i / 12), m0 = i % 12
-    if (tieneLetraEnMes(d, y, m0) && !pagoEnMes(movs, m0 + 1, y)) {
+    if (tieneLetraEnMes(d, y, m0) && !letraCubierta(d, movs, m0 + 1, y)) {
       // La última letra liquida lo que quede (p. ej. una última cuota algo mayor)
-      saldo -= i === end ? saldo : Math.min(d.cuota || 0, saldo)
+      saldo -= i === end ? saldo : Math.min(cuotaVigente(d, movs), saldo)
     }
   }
   return Math.max(0, saldo)
@@ -222,8 +243,11 @@ export function calcularEstadisticas(deudas, movimientos, ref) {
     .filter(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
     .reduce((t, m) => t + (parseFloat(m.monto) || 0), 0), 0)
   const letrasPendientes = deboActivas.filter(d =>
-    tieneLetraEnMes(d, año, mes - 1) && !pagoEnMes(movimientos[d.id], mes, año))
-  const pendienteMes = letrasPendientes.reduce((s, d) => s + Math.min(d.cuota || 0, d.pendiente || d.cuota || 0), 0)
+    tieneLetraEnMes(d, año, mes - 1) && !letraCubierta(d, movimientos[d.id], mes, año))
+  const pendienteMes = letrasPendientes.reduce((s, d) => {
+    const c = cuotaVigente(d, movimientos[d.id])
+    return s + Math.min(c, d.pendiente || c)
+  }, 0)
   const cuotasMes = pagadoMes + pendienteMes
 
   const vencenProximo = activas.filter(d => {
@@ -505,14 +529,15 @@ export function useDeudas() {
     const now = new Date()
     const mes = now.getMonth() + 1
     const año = now.getFullYear()
-    const monto = deuda.cuota || deuda.pendiente || 0
+    const movsD = movimientos[deuda.id] || []
+    // Cuota que toca (recalculada si pagaste de más en una deuda sin intereses)
+    const monto = Math.min(cuotaVigente(deuda, movsD) || deuda.pendiente || 0, deuda.pendiente || Infinity)
     if (!monto) return
 
     // 🟡 FIX: guard de doble pago — verificamos en el hook, no solo en la UI
-    const movsD = movimientos[deuda.id] || []
     // Tarjetas con corte: el pago cubre la letra pendiente (p.ej. pagar el 29 nov cubre la del 3 dic)
     const objetivo = deuda.dia_corte ? mesQueCubrePago(deuda, movsD, fechaHoy()) : { mes, año }
-    const yaPageEste = pagoEnMes(movsD, objetivo.mes, objetivo.año)
+    const yaPageEste = letraCubierta(deuda, movsD, objetivo.mes, objetivo.año)
     if (yaPageEste) {
       toast('Ya existe un pago registrado para este mes', 'warning')
       return

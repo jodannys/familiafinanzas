@@ -11,7 +11,7 @@ import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import SimuladorTarjeta from '@/components/tarjetas/SimuladorTarjeta'
-import { extractoTarjeta, tieneLetraEnMes, pagoEnMes, mesQueCubrePago } from '@/lib/utils'
+import { extractoTarjeta, tieneLetraEnMes, letraCubierta, cuotaVigente, mesQueCubrePago } from '@/lib/utils'
 import { MODALIDADES } from '@/lib/tarjetas'
 import { guardarTolerante } from '@/lib/guardarTolerante'
 
@@ -34,8 +34,9 @@ function calcularExtracto(t, deudasCard, movsPorDeuda) {
     const movs = movsPorDeuda[d.id] || []
     pagado += movs.filter(mv => mv.tipo === 'pago' && mv.mes === m0 + 1 && mv.año === y)
       .reduce((s, mv) => s + (parseFloat(mv.monto) || 0), 0)
-    if (tieneLetraEnMes(d, y, m0) && !pagoEnMes(movs, m0 + 1, y)) {
-      importe += Math.min(d.cuota || 0, d.pendiente || d.cuota || 0)
+    if (tieneLetraEnMes(d, y, m0) && !letraCubierta(d, movs, m0 + 1, y)) {
+      const c = cuotaVigente(d, movs)
+      importe += Math.min(c, d.pendiente || c)
     }
   })
   return { ...e, importe, pagado }

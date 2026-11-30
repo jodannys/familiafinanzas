@@ -165,6 +165,71 @@ export function pagoEnMes(movs = [], mes, año) {
   return (movs || []).some(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
 }
 
+const r2 = (n) => Math.round(n * 100) / 100
+
+/**
+ * Plan de letras de una deuda con plazo, a partir de sus pagos:
+ * - Una letra está cubierta si tiene un pago registrado en su mes.
+ * - Lo pagado sin mes (abono previo) o fuera del calendario cubre las primeras letras libres
+ *   (cuotas enteras; lo que sobra se suma a la última que cubre, como una entrada mayor).
+ * - Sin intereses, lo pendiente se reparte entre las letras que quedan
+ *   (p. ej. Klarna: 158,40 en 3; pagas 80,11 → quedan 2 de 39,15).
+ * @returns {{ start: number, end: number, cubiertas: Set<number>, pagos: Object, abono: Object, cuotaRestante: number, restantes: number[] }}
+ */
+export function planLetras(d, movs = []) {
+  const { start, end } = rangoLetras(d || {})
+  const cuota = parseFloat(d?.cuota) || 0
+  const plan = { start, end, cubiertas: new Set(), pagos: {}, abono: {}, cuotaRestante: cuota, restantes: [] }
+  if (!d || !Number.isFinite(start) || !Number.isFinite(end)) return plan
+
+  let pool = 0
+  ;(movs || []).forEach(m => {
+    if (m.tipo !== 'pago') return
+    const monto = parseFloat(m.monto) || 0
+    const k = m.mes && m.año ? m.año * 12 + (m.mes - 1) : null
+    if (k !== null && k >= start && k <= end) {
+      plan.pagos[k] = r2((plan.pagos[k] || 0) + monto)
+      plan.cubiertas.add(k)
+    } else {
+      pool += monto
+    }
+  })
+
+  // Abono sin mes → primeras letras libres
+  pool = r2(pool)
+  const enteras = cuota > 0 ? Math.floor((pool + 0.01) / cuota) : 0
+  if (enteras > 0) {
+    const libres = []
+    for (let k = start; k <= end && libres.length < enteras; k++) if (!plan.cubiertas.has(k)) libres.push(k)
+    libres.forEach((k, i) => {
+      plan.abono[k] = i === libres.length - 1 ? r2(pool - cuota * (libres.length - 1)) : cuota
+      plan.cubiertas.add(k)
+    })
+  }
+
+  for (let k = start; k <= end; k++) if (!plan.cubiertas.has(k)) plan.restantes.push(k)
+
+  // Sin intereses: lo pendiente se reparte entre las letras que quedan
+  const sinInteres = !((d.tasa_interes || d.tasa || 0) > 0)
+  const pendiente = parseFloat(d.pendiente)
+  if (sinInteres && plan.restantes.length && pendiente > 0) {
+    plan.cuotaRestante = r2(pendiente / plan.restantes.length)
+  }
+  return plan
+}
+
+/** ¿La letra de ese mes está cubierta (pago en su mes o abono previo)? (mes 1-12) */
+export function letraCubierta(d, movs, mes, año) {
+  if (pagoEnMes(movs, mes, año)) return true
+  return planLetras(d, movs).cubiertas.has(año * 12 + (mes - 1))
+}
+
+/** Cuota que toca pagar ahora (recalculada si pagaste de más en una deuda sin intereses). */
+export function cuotaVigente(d, movs = []) {
+  if (!d?.plazo_meses) return parseFloat(d?.cuota) || 0
+  return planLetras(d, movs).cuotaRestante
+}
+
 function diaDePago(d) {
   if (d.dia_pago) return parseInt(d.dia_pago)
   if (d.fecha_primer_pago) return parseInt(d.fecha_primer_pago.split('-')[2])
@@ -185,8 +250,10 @@ export function rangoLetras(d) {
       const corte = parseInt(d.dia_corte), pago = parseInt(d.dia_pago)
       if (dd > corte) start += 1
       if (pago <= corte) start += 1
-    } else if (d.dia_pago && dd > parseInt(d.dia_pago)) {
-      // Si la fecha base es posterior al día de pago (p.ej. compra el 20, pago el 5) → empieza el mes siguiente
+    } else if (d.tipo_deuda === 'tarjeta' && d.dia_pago && dd > parseInt(d.dia_pago)) {
+      // Compra con tarjeta: si la fecha de compra es posterior al día de pago
+      // (p.ej. compra el 20, pago el 5) → empieza el mes siguiente.
+      // En préstamos/financiaciones/cuotas la fecha ES el primer pago: no se desplaza.
       start += 1
     }
   } else if (d.created_at) {
@@ -267,12 +334,14 @@ export function proximaLetra(d, movs = [], ref = new Date()) {
   const cur = hoy.getFullYear() * 12 + hoy.getMonth()
   const { start, end } = rangoLetras(d)
   const tocaEsteMes = tieneLetraEnMes(d, hoy.getFullYear(), hoy.getMonth())
-  const pagadaEsteMes = pagoEnMes(movs, hoy.getMonth() + 1, hoy.getFullYear())
+  const { cubiertas } = planLetras(d, movs)
+  const cubierta = (i) => cubiertas.has(i) || pagoEnMes(movs, (i % 12) + 1, Math.floor(i / 12))
+  const pagadaEsteMes = cubierta(cur)
 
   // Primer mes (desde el actual) sin pago registrado — los pagos adelantados lo empujan
   let idx = Math.max(cur, start)
   let guard = 0
-  while (idx <= end && pagoEnMes(movs, (idx % 12) + 1, Math.floor(idx / 12)) && guard++ < 120) idx++
+  while (idx <= end && cubierta(idx) && guard++ < 120) idx++
   if (idx > end) return { fecha: null, dias: null, pagadaEsteMes, tocaEsteMes, corte: null, enVentana: false }
 
   const fecha = fechaLetraEnMes(d, Math.floor(idx / 12), idx % 12)
@@ -319,8 +388,9 @@ export function mesQueCubrePago(d, movs = [], fechaStr) {
     const prox = proximaLetra(d, movs, new Date(fy, fm - 1, fd))
     if (prox?.fecha) return { mes: prox.fecha.getMonth() + 1, año: prox.fecha.getFullYear() }
   }
+  const { cubiertas } = planLetras(d, movs)
   let mes = fm, año = fy, guard = 0
-  while (pagoEnMes(movs, mes, año) && guard++ < 60) { mes++; if (mes > 12) { mes = 1; año++ } }
+  while ((pagoEnMes(movs, mes, año) || cubiertas.has(año * 12 + mes - 1)) && guard++ < 60) { mes++; if (mes > 12) { mes = 1; año++ } }
   return { mes, año }
 }
 

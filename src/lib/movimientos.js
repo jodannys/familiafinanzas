@@ -13,7 +13,7 @@ export async function ajustarMesLetra(deudaId, dmId, fecha) {
   try {
     const [{ data: deuda }, { data: movs }] = await Promise.all([
       supabase.from('deudas').select('*').eq('id', deudaId).single(),
-      supabase.from('deuda_movimientos').select('id, tipo, mes, año').eq('deuda_id', deudaId).eq('tipo', 'pago'),
+      supabase.from('deuda_movimientos').select('id, tipo, mes, año, monto').eq('deuda_id', deudaId).eq('tipo', 'pago'),
     ])
     if (!deuda) return
     const otros = (movs || []).filter(m => m.id !== dmId)

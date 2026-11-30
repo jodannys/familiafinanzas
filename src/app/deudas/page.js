@@ -10,14 +10,14 @@ import {
   ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle,
   ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users
 } from 'lucide-react'
-import { fechaHoy, diasHastaPago, proximaLetra } from '@/lib/utils'
+import { fechaHoy, diasHastaPago, proximaLetra, letraCubierta } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, calcularEstadisticas } from './useDeudas'
+import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas } from './useDeudas'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import HistorialDeudas from './HistorialDeudas'
 import { useMemo } from 'react'
@@ -771,7 +771,10 @@ export default function DeudasPage() {
                         : { bg: 'var(--bg-secondary)', color: 'var(--text-muted)', label: `Próximo ${d.tipo === 'medeben' ? 'cobro' : 'pago'} ${fechaProx}` }
                 const esCuota = d.tipo_deuda === 'cuota'
                 const esMeDeben = d.tipo === 'medeben'
-                const pagadaEsteMes = movsDeuda.some(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
+                const pagadaEsteMes = d.plazo_meses
+                  ? letraCubierta(d, movsDeuda, mes, año)
+                  : movsDeuda.some(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
+                const resumen = resumenLetras(d, movsDeuda)
 
                 const montoOriginal = d.monto || d.capital || 0
 
@@ -785,12 +788,14 @@ export default function DeudasPage() {
 
                 // pagado se calcula sobre el capital original (lo que refleja d.pendiente en BD)
                 const capitalPagado = Math.max(0, montoOriginal - (d.pendiente || 0))
-                const cuotasPagadas = d.pagadas || 0
+                const cuotasPagadas = resumen ? resumen.pagadas : (d.pagadas || 0)
                 const totalCuotas = d.plazo_meses || 1
-                const pct = totalCuotas > 0 ? Math.min(100, Math.round((cuotasPagadas / totalCuotas) * 100)) : 0
-                const pagado = frances
-                  ? Math.max(0, parseFloat((montoOriginal - (d.pendiente || 0)).toFixed(2)))
-                  : parseFloat(((pct / 100) * totalConInteres).toFixed(2))
+                // Lo pagado en dinero (antes salía "0 % pagado" con 80 € pagados)
+                const pagado = (frances || totalConInteres === montoOriginal)
+                  ? capitalPagado
+                  : parseFloat(((cuotasPagadas / totalCuotas) * totalConInteres).toFixed(2))
+                const pct = totalConInteres > 0 ? Math.min(100, Math.round((pagado / totalConInteres) * 100)) : 0
+                const cuotaMes = resumen ? resumen.cuota : d.cuota
                 const tieneProgreso = totalConInteres > 0
 
 
@@ -892,10 +897,10 @@ export default function DeudasPage() {
                             <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                               {esMeDeben ? 'por cobrar' : 'pendiente'}
                             </p>
-                            {d.cuota > 0 && (
+                            {cuotaMes > 0 && (
                               <p className="text-[9px] font-semibold mt-0.5 tabular-nums"
                                 style={{ color: 'var(--text-muted)' }}>
-                                {formatCurrency(d.cuota)}/mes
+                                {formatCurrency(cuotaMes)}/mes
                               </p>
                             )}
                           </div>
@@ -938,7 +943,7 @@ export default function DeudasPage() {
                         <div className="flex items-center gap-2 flex-wrap mt-1">
                           {d.plazo_meses && (
                             <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                              {d.pagadas || 0}/{d.plazo_meses} cuotas
+                              {cuotasPagadas}/{d.plazo_meses} cuotas
                             </span>
                           )}
                           {(d.tasa_interes > 0 || d.tae > 0) && (
@@ -1204,7 +1209,7 @@ export default function DeudasPage() {
                                           <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: 'var(--text-primary)' }}>
                                             {row.parcial ? (
                                               <span>
-                                                <span className="line-through opacity-40">{formatCurrency(row.cuota)}</span>
+                                                <span className="line-through opacity-40">{formatCurrency(row.cuotaPlan)}</span>
                                                 {' '}
                                                 <span className="font-semibold" style={{ color: 'var(--accent-terra)' }}>{formatCurrency(row.cuotaReal)}</span>
                                               </span>
@@ -1221,7 +1226,7 @@ export default function DeudasPage() {
                                           <td className="px-2 py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>{formatCurrency(row.saldo)}</td>
                                           <td className="px-2 py-1.5 text-center">
                                             {row.parcial ? <span title="Pago parcial" style={{ color: 'var(--accent-terra)' }}>≈</span>
-                                              : row.pagada ? <span style={{ color: 'var(--accent-green)' }}>✓</span>
+                                              : row.pagada ? <span title={row.abono ? 'Pagado antes de usar la app' : 'Pagada'} style={{ color: 'var(--accent-green)' }}>✓</span>
                                                 : row.vencida ? <span style={{ color: 'var(--accent-rose)' }}>!</span>
                                                   : <span style={{ color: 'var(--text-muted)' }}>—</span>}
                                           </td>
@@ -1305,7 +1310,7 @@ export default function DeudasPage() {
                             </div>
                             {tablaAmort.length > 0 && (
                               <p className="text-[8px] mt-1.5 px-2" style={{ color: 'var(--text-muted)' }}>
-                                ✓ pagada · ≈ parcial (saldo recalculado) · ! vencida sin pago · — pendiente
+                                ✓ pagada · ≈ parcial · ! vencida sin pago · — pendiente{!tieneInteres ? ' · si pagas de más, las cuotas que quedan se recalculan' : ''}
                               </p>
                             )}
                           </div>
@@ -2093,7 +2098,7 @@ function CategoriaToggle({ value, onChange }) {
 /** ¿La letra del mes en curso está pagada? (para el indicador de estado) */
 function pagadaEsteMesLetra(d, movs) {
   const now = new Date()
-  return (movs || []).some(m => m.tipo === 'pago' && m.mes === now.getMonth() + 1 && m.año === now.getFullYear())
+  return letraCubierta(d, movs, now.getMonth() + 1, now.getFullYear())
 }
 
 /** Selector "¿Quién paga? / ¿A quién se le cobra?" — solo si el hogar tiene varios miembros */

@@ -10,7 +10,7 @@ import {
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
-import { tieneLetraEnMes } from '@/lib/utils'
+import { tieneLetraEnMes, cuotaVigente } from '@/lib/utils'
 import ListaCategorias, { filtrarCategorias, FILTROS_CAT } from '@/components/presupuesto/ListaCategorias'
 
 const BLOQUES_META = [
@@ -105,7 +105,7 @@ export default function PresupuestoPage() {
         supabase.from('metas').select('id, nombre, emoji, pct_mensual, meta, actual, estado, color').order('created_at'),
         supabase.from('inversiones').select('id, nombre, emoji, aporte, pct_mensual, color').order('created_at'),
         supabase.from('deudas').select('*').eq('estado', 'activa').neq('tipo', 'medeben'),
-        supabase.from('deuda_movimientos').select('deuda_id, tipo, monto, mes, año').eq('mes', mes).eq('año', año),
+        supabase.from('deuda_movimientos').select('deuda_id, tipo, monto, mes, año, descripcion').eq('tipo', 'pago'),
       ])
 
       setMovs(movsData || [])
@@ -124,9 +124,14 @@ export default function PresupuestoPage() {
         )
         .reduce((s, m) => s + parseFloat(m.monto || 0), 0))
       // Solo las deudas con letra programada este mes (o con algún pago este mes)
-      const pagadasMes = new Set((deudaMovsData || []).filter(m => m.tipo === 'pago').map(m => m.deuda_id))
-      setDeudas((deudasData || []).filter(d => tieneLetraEnMes(d, año, mes - 1) || pagadasMes.has(d.id)))
-      setDeudaMovs(deudaMovsData || [])
+      const todosPagos = deudaMovsData || []
+      const movsMesDeuda = todosPagos.filter(m => m.mes === mes && m.año === año)
+      const pagadasMes = new Set(movsMesDeuda.map(m => m.deuda_id))
+      // Cuota vigente: si pagaste de más (p. ej. entrada mayor en Klarna) la cuota que queda es menor
+      setDeudas((deudasData || [])
+        .filter(d => tieneLetraEnMes(d, año, mes - 1) || pagadasMes.has(d.id))
+        .map(d => ({ ...d, cuota: cuotaVigente(d, todosPagos.filter(m => m.deuda_id === d.id)) })))
+      setDeudaMovs(movsMesDeuda)
 
       const initMontos = {}
         ; (presCatsData || []).forEach(p => { initMontos[p.subcategoria_id] = p.monto })

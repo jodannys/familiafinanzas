@@ -11,7 +11,7 @@ import { toast } from '@/lib/toast'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import DatePicker from '@/components/temaCalendario/DatePicker'
-import { tieneLetraEnMes, fechaLetraEnMes, pagoEnMes } from '@/lib/utils'
+import { tieneLetraEnMes, fechaLetraEnMes, letraCubierta, cuotaVigente } from '@/lib/utils'
 
 // Estado de una letra automática de deuda (pagada / vencida / pendiente)
 function EstadoLetra({ estado }) {
@@ -133,7 +133,7 @@ export default function AgendaPage() {
         .from('deudas')
         .select('*')
         .eq('estado', 'activa'),
-      supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+      supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año,monto').eq('tipo', 'pago'),
     ])
     if (!activo) return
     const grouped = {}
@@ -165,7 +165,7 @@ export default function AgendaPage() {
     const f = fechaLetraEnMes(d, año, mes)
     if (!f) return []
     const fecha = toFechaStr(año, mes, f.getDate())
-    const pagada = pagoEnMes(deudaMovs[d.id], mes + 1, año)
+    const pagada = letraCubierta(d, deudaMovs[d.id], mes + 1, año)
     const estado = pagada ? 'pagada' : fecha < hoyStr ? 'vencida' : 'pendiente'
     return [{
       id: `auto-${d.id}`,
@@ -175,7 +175,7 @@ export default function AgendaPage() {
       color: d.color || 'var(--accent-rose)',
       completado: pagada,
       _auto: true,
-      _cuota: d.cuota,
+      _cuota: cuotaVigente(d, deudaMovs[d.id]),
       _estado: estado,
     }]
   })

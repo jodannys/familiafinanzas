@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { ChevronRight, CalendarDays } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
-import { tieneLetraEnMes, fechaLetraEnMes, pagoEnMes } from '@/lib/utils'
+import { tieneLetraEnMes, fechaLetraEnMes, letraCubierta, cuotaVigente } from '@/lib/utils'
 
 function pad(n) { return String(n).padStart(2, '0') }
 
@@ -37,7 +37,7 @@ export default function AgendaWidget() {
           .gte('fecha', hoyStr).lte('fecha', en7Str)
           .eq('completado', false).order('fecha').limit(5),
         supabase.from('deudas').select('*').eq('estado', 'activa'),
-        supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año').eq('tipo', 'pago'),
+        supabase.from('deuda_movimientos').select('deuda_id,tipo,mes,año,monto').eq('tipo', 'pago'),
       ])
       if (e1 || e2) return
       const movsPorDeuda = {}
@@ -51,7 +51,7 @@ export default function AgendaWidget() {
           const ref = new Date(hoy.getFullYear(), hoy.getMonth() + k, 1)
           const y = ref.getFullYear(), m0 = ref.getMonth()
           if (!tieneLetraEnMes(d, y, m0)) continue
-          if (pagoEnMes(movsPorDeuda[d.id], m0 + 1, y)) continue
+          if (letraCubierta(d, movsPorDeuda[d.id], m0 + 1, y)) continue
           const f = fechaLetraEnMes(d, y, m0)
           if (!f) continue
           const fecha = `${y}-${pad(m0 + 1)}-${pad(f.getDate())}`
@@ -61,7 +61,7 @@ export default function AgendaWidget() {
               fecha,
               titulo: `${d.emoji || '💳'} ${d.nombre}`,
               color: d.color || 'var(--accent-rose)',
-              _cuota: d.cuota,
+              _cuota: cuotaVigente(d, movsPorDeuda[d.id]),
               _auto: true,
             })
           }
