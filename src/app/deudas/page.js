@@ -150,13 +150,12 @@ function YaPagado({ form, setForm, cuota, total, conCuotas, formatCurrency }) {
   const n = parseInt(form.cuotas_previas) || 0
   // Casilla "Ya he abonado algo": los campos solo aparecen al marcarla
   const [marcado, setMarcado] = useState(!!(form.abono_previo || form.cuotas_previas))
-  const [otroImporte, setOtroImporte] = useState(!!form.abono_previo)
   const calculado = conCuotas && n > 0 ? cuota * n : 0
   const abono = parseFloat(String(form.abono_previo || '').replace(',', '.')) || calculado
   function cambiar(v) {
     setMarcado(v)
     // Al desmarcar se borra lo escrito, para no guardar un abono por error
-    if (!v) { setOtroImporte(false); setForm(p => ({ ...p, abono_previo: '', cuotas_previas: '' })) }
+    if (!v) setForm(p => ({ ...p, abono_previo: '', cuotas_previas: '' }))
   }
   return (
     <div className="rounded-2xl" style={{
@@ -173,26 +172,24 @@ function YaPagado({ form, setForm, cuota, total, conCuotas, formatCurrency }) {
       </label>
       {marcado && (
         <div className="px-3.5 pb-3.5 space-y-2">
-          {conCuotas && (
+          {/* Los dos campos a la vista: cuotas e importe (antes el importe quedaba escondido) */}
+          <div className={conCuotas ? 'grid grid-cols-2 gap-3' : ''}>
+            {conCuotas && (
+              <div>
+                <Etiqueta>Cuotas ya pagadas</Etiqueta>
+                <input className="ff-input" type="number" min="0" placeholder="0" autoFocus
+                  value={form.cuotas_previas || ''} onChange={e => setForm(p => ({ ...p, cuotas_previas: e.target.value }))} />
+              </div>
+            )}
             <div>
-              <Etiqueta>¿Cuántas cuotas ya pagaste?</Etiqueta>
-              <input className="ff-input" type="number" min="0" placeholder="0" autoFocus
-                value={form.cuotas_previas || ''} onChange={e => setForm(p => ({ ...p, cuotas_previas: e.target.value }))} />
-            </div>
-          )}
-          {(!conCuotas || otroImporte) ? (
-            <div>
-              <Etiqueta>{conCuotas ? 'Importe que pagaste en total' : '¿Cuánto pagaste ya?'}</Etiqueta>
-              <input className="ff-input" type="number" step="0.01" min="0" placeholder={calculado ? calculado.toFixed(2) : '0.00'}
-                autoFocus={!conCuotas}
+              <Etiqueta info={conCuotas ? 'Si solo pones las cuotas, se calcula solo. Escríbelo si pagaste otra cantidad.' : undefined}>
+                Importe ya pagado
+              </Etiqueta>
+              <input className="ff-input" type="number" step="0.01" min="0"
+                placeholder={calculado ? calculado.toFixed(2) : '0.00'} autoFocus={!conCuotas}
                 value={form.abono_previo || ''} onChange={e => setForm(p => ({ ...p, abono_previo: e.target.value }))} />
             </div>
-          ) : n > 0 && (
-            <button type="button" onClick={() => setOtroImporte(true)}
-              className="text-[12px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-              ¿Pagaste otro importe? Escríbelo
-            </button>
-          )}
+          </div>
           {abono > 0 && total > 0 && (
             <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
               Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b> · te quedará <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(Math.max(0, total - abono))}</b>
