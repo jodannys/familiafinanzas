@@ -54,12 +54,12 @@ function buildThemeScript() {
 })();`
 }
 export const metadata = {
-  title: 'Economía del Hogar',
+  title: 'Finanzas Personales',
   description: 'Gestión inteligente de los gastos del hogar',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Economía del Hogar',
+    title: 'Finanzas Personales',
   },
   icons: {
     icon: '/icon.svg',
@@ -83,7 +83,7 @@ export default function RootLayout({ children }) {
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <meta name="apple-mobile-web-app-title" content="Economía del Hogar" />
+        <meta name="apple-mobile-web-app-title" content="Finanzas Personales" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
         {/* Aplica el tema guardado ANTES del primer paint para evitar flash */}

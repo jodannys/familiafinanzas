@@ -1,6 +1,6 @@
 export default function manifest() {
   return {
-    name: 'Economía del Hogar',
+    name: 'Finanzas Personales',
     short_name: 'Finanzas',
     description: 'Control financiero familiar',
     start_url: '/',

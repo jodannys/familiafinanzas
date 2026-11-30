@@ -105,7 +105,7 @@ function LoginContent() {
             </div>
             <div>
               <h1 className="font-script text-[38px] lg:text-[36px] leading-none mb-1" style={{ color: 'var(--text-primary)' }}>
-                Economía del Hogar
+                Finanzas Personales
               </h1>
               <p className="text-[10px] uppercase tracking-[0.25em] font-black opacity-40">
                 {mode === 'recover' ? 'Seguridad' : mode === 'reset' ? 'Nueva Clave' : mode === 'nombre' ? 'Bienvenida' : mode === 'register' ? 'Nueva Cuenta' : 'Control de Gastos'}
