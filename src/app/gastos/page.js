@@ -282,7 +282,7 @@ export default function GastosPage() {
           // Se guarda la fecha de compra + día de corte: la fecha de pago se calcula con el corte (lib/utils → rangoLetras)
           fecha_primer_pago: form.fecha,
           ...(tarjeta?.dia_corte ? { dia_corte: tarjeta.dia_corte } : {}),
-          color: tarjeta?.color || '#A44A3F',
+          color: tarjeta?.color || (typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue('--accent-main').trim()) || '#A44A3F',
           tasa: 0,
           tasa_interes: 0,
         }, ['dia_corte', 'quien']);

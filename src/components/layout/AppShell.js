@@ -71,7 +71,7 @@ function Divider() {
 function DraggableFAB({ onClick }) {
   const [pos, setPos] = useState(() => {
     if (typeof window === 'undefined') return { x: 1200, y: 700 }
-    const DEFAULT = { x: window.innerWidth - 80, y: window.innerHeight - 100 }
+    const DEFAULT = { x: window.innerWidth - 100, y: window.innerHeight - 120 }
     try {
       const saved = localStorage.getItem('ff-fab-pos')
       if (saved) {
@@ -101,7 +101,7 @@ function DraggableFAB({ onClick }) {
     const dx = e.clientX - startPtr.current.x
     const dy = e.clientY - startPtr.current.y
     if (Math.abs(dx) + Math.abs(dy) > 4) didMove.current = true
-    const SIZE = 58
+    const SIZE = 76 // tamaño del botón con su halo
     const nx = Math.max(8, Math.min(window.innerWidth - SIZE - 8, startPos.current.x + dx))
     const ny = Math.max(8, Math.min(window.innerHeight - SIZE - 8, startPos.current.y + dy))
     setPos({ x: nx, y: ny })
@@ -132,12 +132,14 @@ function DraggableFAB({ onClick }) {
         position: 'fixed',
         left: pos.x,
         top: pos.y,
-        width: 58, height: 58,
+        width: 76, height: 76,
         borderRadius: '50%',
-        background: 'var(--accent-main)',
-        color: 'var(--text-on-dark)',
-        border: '3px solid color-mix(in srgb, var(--bg-card) 85%, transparent)',
-        boxShadow: `var(--shadow-lg), 0 8px 24px color-mix(in srgb, var(--accent-main) 55%, transparent)`,
+        // Halo de cristal claro alrededor (igual que en la barra del móvil)
+        background: 'color-mix(in srgb, var(--bg-card) 80%, transparent)',
+        backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+        border: '1px solid color-mix(in srgb, var(--bg-card) 60%, var(--border-glass))',
+        boxShadow: 'var(--shadow-lg)',
+        padding: 0,
         cursor: dragging.current ? 'grabbing' : 'grab',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         zIndex: 400,
@@ -146,7 +148,21 @@ function DraggableFAB({ onClick }) {
         transition: dragging.current ? 'none' : 'box-shadow 0.2s',
       }}
     >
-      <Plus size={26} strokeWidth={3} />
+      {/* Botón del color principal con aro interior y volumen */}
+      <span className="flex items-center justify-center rounded-full"
+        style={{
+          width: 60, height: 60,
+          background: 'radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent-main) 82%, var(--bg-card)) 0%, var(--accent-main) 55%, color-mix(in srgb, var(--accent-main) 85%, var(--text-primary)) 100%)',
+          boxShadow: [
+            'inset 0 0 0 3px color-mix(in srgb, var(--accent-main) 70%, var(--bg-card))',
+            'inset 0 -3px 6px color-mix(in srgb, var(--text-primary) 18%, transparent)',
+            '0 6px 16px color-mix(in srgb, var(--accent-main) 45%, transparent)',
+          ].join(', '),
+          color: 'color-mix(in srgb, var(--accent-main) 25%, var(--bg-card))',
+          pointerEvents: 'none',
+        }}>
+        <Plus size={28} strokeWidth={3} />
+      </span>
     </button>
   )
 }
@@ -291,7 +307,7 @@ function handleCat(id) {
         // Fecha de compra + día de corte: la fecha de pago se calcula con el corte (lib/utils → rangoLetras)
         fecha_primer_pago: fecha,
         ...(selectedPerfil.dia_corte ? { dia_corte: selectedPerfil.dia_corte } : {}),
-        color: selectedPerfil.color || '#A44A3F', tasa: 0, tasa_interes: 0,
+        color: selectedPerfil.color || (typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue('--accent-main').trim()) || '#A44A3F', tasa: 0, tasa_interes: 0,
       }, ['dia_corte'])
       setSaving(false)
       if (tcError) { toast('Error al registrar la compra: ' + tcError.message); return }
@@ -656,7 +672,7 @@ function handleCat(id) {
               width: '100%', padding: '14px', borderRadius: 16, border: 'none', cursor: montoValido ? 'pointer' : 'default',
               background: !montoValido ? 'var(--bg-secondary)'
                 : tipo === 'ingreso' ? 'var(--accent-green)' : accentColor,
-              color: !montoValido ? 'var(--text-muted)' : '#fff',
+              color: !montoValido ? 'var(--text-muted)' : 'var(--text-on-dark)',
               fontWeight: 800, fontSize: 13,
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               transition: 'all 0.15s', opacity: saving ? 0.7 : 1,
@@ -846,7 +862,7 @@ export default function AppShell({ children }) {
           </div>
         </div>
 
-        <div className="relative z-10 p-4 md:p-10 lg:p-12 max-w-[1600px] mx-auto w-full flex-1 pb-24 lg:pb-12">
+        <div className="relative z-10 p-4 md:p-10 lg:p-12 max-w-[1600px] mx-auto w-full flex-1 pb-32 lg:pb-12">
           <PageTransition>{children}</PageTransition>
         </div>
       </main>

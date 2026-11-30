@@ -498,7 +498,7 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
                           </span>
                           {isActive && (
                             <div style={{ width: 16, height: 16, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-green)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              <Check size={10} color="white" strokeWidth={4} />
+                              <Check size={10} color="var(--text-on-dark)" strokeWidth={4} />
                             </div>
                           )}
                         </button>

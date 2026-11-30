@@ -1537,7 +1537,7 @@ export default function DeudasPage() {
               )}
               <SelectorQuien value={formTarjeta.quien} onChange={v => setFormTarjeta(p => ({ ...p, quien: v }))}
                 opciones={opcionesQuien} esMeDeben={formTarjeta.tipo === 'medeben'} />
-              {!editandoId && misTarjetas.length > 0 && (
+              {misTarjetas.length > 0 && (
                 <div>
                   <Etiqueta info="Si eliges una de tus tarjetas, se rellenan solos los días de cierre y de pago.">¿Con qué tarjeta?</Etiqueta>
                   <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar mt-1">
@@ -1553,7 +1553,7 @@ export default function DeudasPage() {
                           opacity: t.estado === 'pausada' ? 0.5 : 1,
                           cursor: t.estado === 'pausada' ? 'not-allowed' : 'pointer',
                         }}>
-                        💳 {t.nombre_tarjeta}{hayVariosMiembros && t.quien && t.quien !== 'Ambos' ? ` · ${t.quien}` : ''}
+                        💳 {t.nombre_tarjeta}{t.tipo_tarjeta === 'debito' ? ' · Débito' : ''}{hayVariosMiembros && t.quien && t.quien !== 'Ambos' ? ` · ${t.quien}` : ''}
                         {t.estado === 'pausada' && (
                           <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full ml-1"
                             style={{ background: 'color-mix(in srgb, var(--accent-terra) 15%, transparent)', color: 'var(--accent-terra)' }}>

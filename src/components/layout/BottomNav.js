@@ -26,10 +26,11 @@ const MORE_SECTIONS = [
         <path d="M12 6v12M9 9h4.5a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3H15" />
       </svg>
     ),
+    estilo: 'icono',   // recuadro neutro con icono grande de color
     items: [
-      { href: '/sobres', label: 'Gastos Diarios', icon: Wallet },
-      { href: '/tarjetas', label: 'Tarjetas', icon: CreditCard },
-      { href: '/deudas', label: 'Deudas', icon: CircleDollarSign },
+      { href: '/sobres', label: 'Gastos Diarios', icon: Wallet, color: 'var(--accent-terra)' },
+      { href: '/tarjetas', label: 'Tarjetas', icon: CreditCard, color: 'var(--accent-blue)' },
+      { href: '/deudas', label: 'Deudas', icon: CircleDollarSign, color: 'var(--accent-rose)' },
     ],
   },
   {
@@ -40,14 +41,16 @@ const MORE_SECTIONS = [
         <polyline points="16 7 22 7 22 13" />
       </svg>
     ),
+    estilo: 'tinte',   // recuadro teñido con el color del módulo
     items: [
-      { href: '/metas', label: 'Metas', icon: Target },
-      { href: '/inversiones', label: 'Inversiones', icon: TrendingUp },
-      { href: '/inmuebles', label: 'Inmuebles', icon: Home },
+      { href: '/metas', label: 'Metas', icon: Target, color: 'var(--accent-green)' },
+      { href: '/inversiones', label: 'Inversiones', icon: TrendingUp, color: 'var(--accent-violet)' },
+      { href: '/inmuebles', label: 'Inmuebles', icon: Home, color: 'var(--accent-gold)' },
     ],
   },
   {
-    title: 'Ver mas',
+    title: 'Ver más',
+    estilo: 'fila',    // filas con el icono a la izquierda, de 2 en 2
     emoji: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <line x1="18" y1="20" x2="18" y2="10" />
@@ -69,24 +72,31 @@ const MORE_SECTIONS = [
 function NavTab({ href, label, icon: Icon, active }) {
   return (
     <Link href={href}
-      className="flex-1 flex flex-col items-center justify-center gap-1 transition-all active:scale-90"
-      style={{ textDecoration: 'none', height: 64 }}>
-      <Icon size={20} strokeWidth={active ? 2.5 : 1.8}
-        style={{ color: active ? 'var(--accent-main)' : 'var(--text-muted)', transition: 'color 0.2s' }} />
+      className="flex-1 flex flex-col items-center justify-center active:scale-90 transition-all"
+      style={{ textDecoration: 'none', height: 72, gap: 4 }}>
+      <TabContenido icon={Icon} label={label} active={active} />
+    </Link>
+  )
+}
+
+/** Icono + texto + rayita de la pestaña (mismo diseño para enlaces y para "Más") */
+function TabContenido({ icon: Icon, label, active }) {
+  return (
+    <>
+      <Icon size={22} strokeWidth={active ? 2.4 : 1.9}
+        style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.2s' }} />
       <span style={{
-        fontSize: 9, fontWeight: active ? 800 : 500,
-        color: active ? 'var(--accent-main)' : 'var(--text-muted)',
-        letterSpacing: '0.02em', transition: 'color 0.2s',
+        fontSize: 12, fontWeight: active ? 700 : 500, lineHeight: 1.2,
+        color: active ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.2s',
       }}>
         {label}
       </span>
       <div style={{
-        width: active ? 4 : 0, height: 4, borderRadius: 9999,
+        width: active ? 16 : 0, height: 3, borderRadius: 9999,
         background: 'var(--accent-main)',
         transition: 'width 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
-        marginTop: 1,
       }} />
-    </Link>
+    </>
   )
 }
 
@@ -148,20 +158,21 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
               padding: '8px 20px 16px',
             }}>
               <p style={{
-                fontSize: 20, fontWeight: 800, color: 'var(--text-primary)',
-                letterSpacing: '-0.03em',
+                fontSize: 28, fontWeight: 800, color: 'var(--text-primary)',
+                letterSpacing: '-0.03em', lineHeight: 1,
               }}>
                 Módulos
               </p>
               <button
                 onClick={() => setShowMore(false)}
+                aria-label="Cerrar"
                 style={{
-                  width: 32, height: 32, borderRadius: 99, border: 'none',
+                  width: 40, height: 40, borderRadius: 99, border: 'none',
                   background: 'var(--bg-secondary)', color: 'var(--text-muted)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   cursor: 'pointer',
                 }}>
-                <X size={15} strokeWidth={2.5} />
+                <X size={18} strokeWidth={2.25} />
               </button>
             </div>
 
@@ -180,85 +191,71 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                 return (
                   <div key={section.title}>
                     {/* Título de sección */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12, paddingLeft: 4 }}>
-                      <span style={{ color: 'var(--text-muted)' }}>{section.emoji}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, paddingLeft: 2 }}>
+                      <span style={{ color: 'var(--text-primary)', display: 'flex' }}>{section.emoji}</span>
                       <p style={{
-                        fontSize: 11, fontWeight: 800, letterSpacing: '0.08em',
-                        textTransform: 'uppercase', color: 'var(--text-muted)',
+                        fontSize: 13, fontWeight: 800, letterSpacing: '0.06em', lineHeight: 1,
+                        textTransform: 'uppercase', color: 'var(--text-primary)',
                       }}>
                         {section.title}
                       </p>
                     </div>
 
-                    {/* Grid de items */}
-                    <div style={{
-                      display: 'grid',
-                      // Usamos filteredItems.length para que las columnas cuadren si se oculta un item
-                      gridTemplateColumns: `repeat(${filteredItems.length <= 3 ? filteredItems.length : 4}, 1fr)`,
-                      gap: 10,
-                    }}>
-                      {filteredItems.map((item) => {
-                        const { href, label, icon: Icon } = item
-                        const active = pathname === href
-
-                        return (
-                          <Link
-                            key={href}
-                            href={href}
-                            onClick={() => setShowMore(false)}
-                            style={{
-                              display: 'flex', flexDirection: 'column',
-                              alignItems: 'center', gap: 8,
-                              padding: '16px 8px 14px',
-                              borderRadius: 20,
-                              textDecoration: 'none',
-                              background: active
-                                ? 'color-mix(in srgb, var(--accent-main) 12%, var(--bg-secondary))'
-                                : 'var(--bg-secondary)',
-                              border: `1.5px solid ${active
-                                ? 'color-mix(in srgb, var(--accent-main) 35%, transparent)'
-                                : 'transparent'}`,
-                              transition: 'all 0.15s',
-                            }}
-                            className="active:scale-95"
-                          >
-                            {/* Icono con fondo */}
-                            <div style={{
-                              width: 46, height: 46, borderRadius: 14,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              background: active
-                                ? 'color-mix(in srgb, var(--accent-main) 18%, transparent)'
-                                : 'color-mix(in srgb, var(--text-muted) 8%, transparent)',
-                              transition: 'background 0.15s',
-                            }}>
-                              <Icon
-                                size={22}
-                                strokeWidth={active ? 2.5 : 1.8}
-                                style={{ color: active ? 'var(--accent-main)' : 'var(--text-secondary)' }}
-                              />
-                            </div>
-
-                            {/* Label */}
-                            <span style={{
-                              fontSize: 11, fontWeight: active ? 700 : 500,
-                              color: active ? 'var(--accent-main)' : 'var(--text-secondary)',
-                              textAlign: 'center', lineHeight: 1.2,
-                            }}>
-                              {label}
-                            </span>
-
-                            {/* Dot activo */}
-                            {active && (
-                              <div style={{
-                                width: 4, height: 4, borderRadius: 99,
-                                background: 'var(--accent-main)',
-                                marginTop: -4,
-                              }} />
-                            )}
-                          </Link>
-                        )
-                      })}
-                    </div>
+                    {section.estilo === 'fila' ? (
+                      /* Filas: icono a la izquierda, de 2 en 2 */
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+                        {filteredItems.map(({ href, label, icon: Icon }) => {
+                          const active = pathname === href
+                          return (
+                            <Link key={href} href={href} onClick={() => setShowMore(false)}
+                              className="active:scale-95"
+                              style={{
+                                display: 'flex', alignItems: 'center', gap: 12,
+                                height: 54, padding: '0 16px', borderRadius: 18, textDecoration: 'none',
+                                background: 'var(--bg-secondary)',
+                                border: `1.5px solid ${active ? 'color-mix(in srgb, var(--accent-main) 45%, transparent)' : 'transparent'}`,
+                                transition: 'all 0.15s',
+                              }}>
+                              <Icon size={22} strokeWidth={1.75} style={{ color: active ? 'var(--accent-main)' : 'var(--text-primary)', flexShrink: 0 }} />
+                              <span style={{ fontSize: 15, fontWeight: active ? 700 : 500, color: 'var(--text-primary)', lineHeight: 1.2 }}>
+                                {label}
+                              </span>
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      /* Recuadros grandes: icono de color (Finanzas) o recuadro teñido (Crecer) */
+                      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${filteredItems.length}, 1fr)`, gap: 10 }}>
+                        {filteredItems.map(({ href, label, icon: Icon, color }) => {
+                          const active = pathname === href
+                          const teñido = section.estilo === 'tinte'
+                          return (
+                            <Link key={href} href={href} onClick={() => setShowMore(false)}
+                              className="active:scale-95"
+                              style={{
+                                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                                gap: 10, minHeight: 112, padding: '16px 8px', borderRadius: 20, textDecoration: 'none',
+                                background: teñido
+                                  ? `color-mix(in srgb, ${color} 20%, var(--bg-card))`
+                                  : 'var(--bg-secondary)',
+                                border: `1.5px solid ${active
+                                  ? 'color-mix(in srgb, var(--accent-main) 45%, transparent)'
+                                  : teñido ? `color-mix(in srgb, ${color} 22%, transparent)` : 'transparent'}`,
+                                transition: 'all 0.15s',
+                              }}>
+                              <Icon size={38} strokeWidth={1.5} style={{ color }} />
+                              <span style={{
+                                fontSize: 15, fontWeight: active ? 700 : 500, color: 'var(--text-primary)',
+                                textAlign: 'center', lineHeight: 1.2,
+                              }}>
+                                {label}
+                              </span>
+                            </Link>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -268,17 +265,19 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
         </>
       )}
 
-      {/* ── Barra inferior ── */}
+      {/* ── Barra inferior: píldora de cristal (colores del tema) ── */}
       <div className="lg:hidden fixed z-[80]" style={{
         bottom: 'calc(env(safe-area-inset-bottom) + 10px)',
         left: 12, right: 12,
       }}>
         <div className="flex items-center justify-around"
           style={{
-            background: 'color-mix(in srgb, var(--bg-card) 85%, transparent)',
-            backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)',
-            border: '1px solid var(--border-glass)', borderRadius: 28,
-            boxShadow: 'var(--shadow-xl)', height: 64,
+            height: 72, borderRadius: 36,
+            background: 'color-mix(in srgb, var(--bg-card) 72%, transparent)',
+            backdropFilter: 'blur(24px) saturate(1.4)', WebkitBackdropFilter: 'blur(24px) saturate(1.4)',
+            border: '1px solid color-mix(in srgb, var(--bg-card) 55%, var(--border-glass))',
+            // Brillo en el borde superior + sombra suave
+            boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--bg-card) 90%, transparent), var(--shadow-xl)',
           }}>
 
           <div className="flex flex-1 justify-around">
@@ -287,18 +286,34 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
             ))}
           </div>
 
-          {/* FAB central */}
-          <div className="relative -top-5 flex-shrink-0">
-            <button
-              onClick={onFABClick}
-              className="active:scale-90 transition-all flex items-center justify-center rounded-full"
+          {/* Botón + central: halo claro, relleno del color principal, aro interior y volumen */}
+          <div className="relative -top-6 flex-shrink-0">
+            <div className="flex items-center justify-center rounded-full"
               style={{
-                width: 58, height: 58, background: 'var(--accent-main)',
-                color: 'var(--text-on-dark)', border: '3px solid var(--bg-card)',
-                boxShadow: `var(--shadow-md), 0 6px 20px color-mix(in srgb, var(--accent-main) 50%, transparent)`,
+                width: 80, height: 80,
+                background: 'color-mix(in srgb, var(--bg-card) 80%, transparent)',
+                backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+                border: '1px solid color-mix(in srgb, var(--bg-card) 60%, var(--border-glass))',
+                boxShadow: 'var(--shadow-lg)',
               }}>
-              <Plus size={28} strokeWidth={3} />
-            </button>
+              <button
+                onClick={onFABClick}
+                aria-label="Añadir"
+                className="active:scale-90 transition-all flex items-center justify-center rounded-full"
+                style={{
+                  width: 62, height: 62, border: 'none', cursor: 'pointer',
+                  // Volumen: luz arriba a la izquierda, sombra abajo (mezclas del color principal)
+                  background: 'radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent-main) 82%, var(--bg-card)) 0%, var(--accent-main) 55%, color-mix(in srgb, var(--accent-main) 85%, var(--text-primary)) 100%)',
+                  boxShadow: [
+                    'inset 0 0 0 3px color-mix(in srgb, var(--accent-main) 70%, var(--bg-card))', // aro interior
+                    'inset 0 -3px 6px color-mix(in srgb, var(--text-primary) 18%, transparent)',  // sombra interior
+                    '0 6px 16px color-mix(in srgb, var(--accent-main) 45%, transparent)',        // sombra de color
+                  ].join(', '),
+                  color: 'color-mix(in srgb, var(--accent-main) 25%, var(--bg-card))',
+                }}>
+                <Plus size={30} strokeWidth={3} />
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-1 justify-around">
@@ -309,20 +324,9 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
             {/* Botón Más */}
             <button
               onClick={() => setShowMore(s => !s)}
-              className="flex-1 flex flex-col items-center justify-center gap-1 active:scale-90 transition-all"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', height: 64 }}>
-              <MoreIcon size={20} strokeWidth={isMoreActive ? 2.5 : 1.8}
-                style={{ color: isMoreActive ? 'var(--accent-main)' : 'var(--text-muted)', transition: 'color 0.2s' }} />
-              <span style={{
-                fontSize: 9, fontWeight: isMoreActive ? 800 : 500,
-                color: isMoreActive ? 'var(--accent-main)' : 'var(--text-muted)',
-                letterSpacing: '0.02em', transition: 'color 0.2s',
-              }}>{moreLabel}</span>
-              <div style={{
-                width: isMoreActive ? 4 : 0, height: 4, borderRadius: 9999,
-                background: 'var(--accent-main)',
-                transition: 'width 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)', marginTop: 1,
-              }} />
+              className="flex-1 flex flex-col items-center justify-center active:scale-90 transition-all"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', height: 72, gap: 4 }}>
+              <TabContenido icon={MoreIcon} label={moreLabel} active={isMoreActive} />
             </button>
           </div>
         </div>

@@ -345,14 +345,15 @@ export function useDeudas() {
     try {
       const [{ data: deudasData, error: e1 }, { data: tarjetasData }] = await Promise.all([
         supabase.from('deudas').select('*').order('orden', { nullsFirst: false }).order('created_at', { ascending: true }),
-        supabase.from('perfiles_tarjetas').select('*').eq('estado', 'activa'),
+        // Todas las tarjetas guardadas (activas primero; las pausadas se ven pero no se pueden elegir)
+        supabase.from('perfiles_tarjetas').select('*').order('created_at', { ascending: true }),
       ])
       if (e1) throw e1
 
       if (!activo) return
 
       setDeudas(deudasData || [])
-      setMisTarjetas((tarjetasData || []).filter(t => t.tipo_tarjeta !== 'debito'))
+      setMisTarjetas([...(tarjetasData || [])].sort((a, b) => (a.estado === 'pausada') - (b.estado === 'pausada')))
 
       if ((deudasData || []).length) {
         const { data: movs, error: e3 } = await supabase
@@ -381,7 +382,8 @@ export function useDeudas() {
 
     if (tipoSeleccionado === 'tarjeta') {
       const f = formTarjeta
-      if (f.tarjeta_id) {
+      // Solo al crear: una compra ya guardada se puede editar aunque su tarjeta esté pausada
+      if (f.tarjeta_id && !editandoId) {
         const tarjetaPerfil = misTarjetas.find(t => t.id === f.tarjeta_id)
         if (tarjetaPerfil && tarjetaPerfil.estado === 'pausada') {
           setError('Esta tarjeta está pausada. Actívala primero en el módulo Mis Tarjetas.')
