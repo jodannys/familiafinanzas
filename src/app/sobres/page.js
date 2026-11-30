@@ -17,6 +17,7 @@ import { getPresupuestoMes } from '@/lib/presupuesto'
 import { useQuien } from '@/lib/useQuien'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog, { useConfirm } from '@/components/ui/ConfirmDialog'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 
 const ORIGENES = [
@@ -85,7 +86,7 @@ export default function SobrePage() {
         supabase.from('sobre_movimientos').select('*').eq('mes', filtroMes).eq('año', filtroAño).order('created_at', { ascending: false }),
         supabase.from('movimientos').select('*').gte('fecha', fechaInicio).lte('fecha', fechaFin),
         supabase.from('deudas').select('id, nombre, emoji, pendiente').eq('tipo_deuda', 'tarjeta').eq('estado', 'activa'),
-        supabase.from('metas').select('id, nombre, emoji, meta, actual, estado').eq('estado', 'activa').order('created_at'),
+        supabase.from('metas').select('id, nombre, emoji, meta, actual, estado, color').eq('estado', 'activa').order('created_at'),
         supabase.from('inversiones').select('id, nombre, emoji, capital, color').order('created_at'),
       ])
       setPresupuesto(pres)
@@ -838,7 +839,7 @@ export default function SobrePage() {
                         borderColor: metaSeleccionada === m.id ? 'var(--accent-green)' : 'var(--border-glass)',
                         background: metaSeleccionada === m.id ? 'color-mix(in srgb, var(--accent-green) 6%, transparent)' : 'var(--bg-secondary)',
                       }}>
-                      <span className="text-base flex-shrink-0">{m.emoji}</span>
+                      <EmojiTile emoji={m.emoji} color={m.color} size="sm" />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{m.nombre}</p>
                         <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>{pct}% completada</p>
@@ -866,7 +867,7 @@ export default function SobrePage() {
                       borderColor: inversionSeleccionada === inv.id ? 'var(--accent-violet)' : 'var(--border-glass)',
                       background: inversionSeleccionada === inv.id ? 'color-mix(in srgb, var(--accent-violet) 6%, transparent)' : 'var(--bg-secondary)',
                     }}>
-                    <span className="text-base flex-shrink-0">{inv.emoji}</span>
+                    <EmojiTile emoji={inv.emoji} color={inv.color} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{inv.nombre}</p>
                       <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Capital: {formatCurrency(inv.capital || 0)}</p>

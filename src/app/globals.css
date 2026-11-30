@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=Sacramento&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=Sacramento&family=Source+Sans+3:ital,wght@1,800;1,900&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -12,31 +12,32 @@
 :root {
   /* Valores del tema linen (default) — idénticos a THEMES.linen.vars en themes.js   */
   /* El ThemeProvider sobreescribe estos valores vía JS al montar o cambiar de tema.  */
-  --bg-primary:      #C9BFB3;
-  --bg-secondary:    #E8DDD3;
-  --bg-card:         #F5EFE8;
+  --bg-primary:      #F4EFE6;
+  --bg-secondary:    #EEE7DC;
+  --bg-card:         #FAF7F2;
   --bg-dark-card:    #2C241E;
-  --bg-glass:        rgba(245,239,232,0.78);
-  --input-bg:        rgba(255,255,255,0.78);
-  --border-glass:    rgba(255,255,255,0.62);
+  --bg-plastic:      #DACBB8;
+  --bg-glass:        rgba(250,247,242,0.82);
+  --input-bg:        rgba(255,255,255,0.88);
+  --border-glass:    rgba(120,100,82,0.16);
   --radius-xl:       28px;
-  --sidebar-bg:      #EDE4D8;
-  --sidebar-border:  rgba(120,100,82,0.28);
-  --progress-track:  #DDD0C2;
+  --sidebar-bg:      #F8F4ED;
+  --sidebar-border:  rgba(120,100,82,0.18);
+  --progress-track:  #E6E0D6;
   --glass-blur:      14px;
 
-  --accent-main:     #B07838;
-  --accent-terra:    #A85A28;
+  --accent-main:     #A4684B;
+  --accent-terra:    #A4684B;
   --accent-blue:     #4A6898;
   --accent-rose:     #A85050;
   --accent-violet:   #6858A0;
   --accent-gold:     #A87028;
-  --accent-green:    #3D7A56;
+  --accent-green:    #6B8068;
   --accent-danger:   #A83030;
 
-  --text-primary:    #1A1410;
+  --text-primary:    #1E1A16;
   --text-secondary:  #4A3C30;
-  --text-muted:      #88786A;
+  --text-muted:      #7A6A5C;
   --text-on-dark:    rgba(255,255,255,0.95);
 
   --shadow-sm:  0 1px 4px color-mix(in srgb, var(--bg-dark-card), transparent 88%);
@@ -82,6 +83,8 @@ h1, h2, h3 {
 
 .font-serif { font-family: 'DM Serif Display', Georgia, serif; }
 .font-script { font-family: 'Sacramento', cursive; }
+/* Marca de la tarjeta (VISA, MASTERCARD…): Source Sans 3, la alternativa libre de Adobe a Myriad */
+.font-marca { font-family: 'Source Sans 3', 'Inter', sans-serif; }
 
 /* ── Sistema de Scrollbars ────────────────────────────────────────────────── */
 

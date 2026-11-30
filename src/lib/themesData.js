@@ -3,44 +3,45 @@
 export const THEMES = {
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 🌾 WARM LINEN — Papel artesanal, tinta de roble, oro viejo
+  // 🌾 WARM LINEN — Lino crema, arena tostada, terracota y salvia
   // ─────────────────────────────────────────────────────────────────────────
   linen: {
     name: 'Warm Linen',
-    themeColor: '#C9BFB3',          // = --bg-primary → status bar integrada
+    themeColor: '#F4EFE6',          // = --bg-primary → status bar integrada
     emoji: '🌾',
-    preview: ['#C9BFB3', '#B07838', '#F5EFE8', '#1A1410'],
+    preview: ['#F4EFE6', '#DACBB8', '#A4684B', '#6B8068'],
     vars: {
       // Fondos
-      '--bg-primary': '#C9BFB3',
-      '--bg-secondary': '#E8DDD3',
+      '--bg-primary': '#F4EFE6',
+      '--bg-secondary': '#EEE7DC',
       '--bg-pattern': '',
       '--bg-pattern-size': '360px',
       // Tarjetas
-      '--bg-card': '#F5EFE8',
+      '--bg-card': '#FAF7F2',
       '--bg-dark-card': '#2C241E',
-      '--bg-glass': 'rgba(245,239,232,0.78)',   // vidrio cálido translúcido
-      '--border-glass': 'rgba(255,255,255,0.62)',
+      '--bg-plastic': '#DACBB8',     // base de las tarjetas de plástico (Mis Tarjetas)
+      '--bg-glass': 'rgba(250,247,242,0.82)',   // vidrio cálido translúcido
+      '--border-glass': 'rgba(120,100,82,0.16)',
       '--radius-xl': '28px',
       // Navegación
-      '--sidebar-bg': '#EDE4D8',
-      '--sidebar-border': 'rgba(120,100,82,0.28)',
-      '--progress-track': '#DDD0C2',
+      '--sidebar-bg': '#F8F4ED',
+      '--sidebar-border': 'rgba(120,100,82,0.18)',
+      '--progress-track': '#E6E0D6',
       // Inputs — claramente más blancos que el vidrio del modal
-      '--input-bg': 'rgba(255,255,255,0.78)',
+      '--input-bg': 'rgba(255,255,255,0.88)',
       // Acentos
-      '--accent-main': '#B07838',
-      '--accent-green': '#3D7A56',
-      '--accent-terra': '#A85A28',
+      '--accent-main': '#A4684B',
+      '--accent-green': '#6B8068',
+      '--accent-terra': '#A4684B',
       '--accent-blue': '#4A6898',
       '--accent-rose': '#A85050',
       '--accent-violet': '#6858A0',
       '--accent-gold': '#A87028',
       '--accent-danger': '#A83030',
       // Tipografía — jerarquía oscura sobre fondo claro
-      '--text-primary': '#1A1410',   // máximo contraste: títulos
+      '--text-primary': '#1E1A16',   // máximo contraste: títulos
       '--text-secondary': '#4A3C30',   // medio: datos y filas
-      '--text-muted': '#88786A',   // suave: etiquetas e inputs
+      '--text-muted': '#7A6A5C',   // suave: etiquetas e inputs
       '--text-on-dark': 'rgba(255,255,255,0.95)',
       // Efectos
       '--glass-blur': '14px',
@@ -58,12 +59,13 @@ export const THEMES = {
     vars: {
       // Fondos
       '--bg-primary': '#F5F5F4',
-      '--bg-secondary': '#F0EFED',     // un poco más oscuro que la tarjeta blanca: se distingue
+      '--bg-secondary': '#FAFAF9',     // casi blanco: recuadros limpios sobre la tarjeta (con borde)
       '--bg-pattern': '',
       '--bg-pattern-size': '360px',
       // Tarjetas
       '--bg-card': '#FFFFFF',
       '--bg-dark-card': '#18181B',
+      '--bg-plastic': '#E7E5E4',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(255,255,255,0.85)',
       '--border-glass': 'rgba(231,229,228,0.9)',
       '--radius-xl': '16px',
@@ -80,7 +82,7 @@ export const THEMES = {
       '--accent-blue': '#4338CA',
       '--accent-rose': '#E11D48',
       '--accent-violet': '#6D28D9',
-      '--accent-gold': '#D97706',
+      '--accent-gold': '#F5B301',      // amarillo ámbar (próxima cuota, avisos suaves)
       '--accent-danger': '#DC2626',
       // Tipografía
       '--text-primary': '#1C1917',
@@ -107,6 +109,7 @@ export const THEMES = {
       '--bg-pattern-size': '360px',
       '--bg-card': '#FAFEFF',
       '--bg-dark-card': '#0B1C2E',
+      '--bg-plastic': '#C8E3EC',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(230,246,252,0.76)',
       '--border-glass': 'rgba(8,130,168,0.20)',
       '--radius-xl': '28px',
@@ -147,6 +150,7 @@ export const THEMES = {
     // Tarjetas — paneles oscuros para dar base al vidrio
     '--bg-card': '#1E293B',
     '--bg-dark-card': '#0B1120',
+    '--bg-plastic': '#26344A',     // base de las tarjetas de plástico (Mis Tarjetas)
     '--bg-glass': 'rgba(30, 41, 59, 0.65)',   // vidrio oscuro translúcido
     '--border-glass': 'rgba(255, 255, 255, 0.12)', // reflejo blanco sutil en el borde
     '--radius-xl': '24px',
@@ -189,6 +193,7 @@ export const THEMES = {
       '--bg-pattern-size': '360px',
       '--bg-card': '#181818',
       '--bg-dark-card': '#050505',
+      '--bg-plastic': '#242424',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(16,16,16,0.88)',      // vidrio oscuro translúcido
       '--border-glass': 'rgba(255,255,255,0.07)',
       '--radius-xl': '28px',
@@ -230,6 +235,7 @@ export const THEMES = {
       '--bg-pattern-size': '360px',
       '--bg-card': '#2A2739',
       '--bg-dark-card': '#11111B',
+      '--bg-plastic': '#3A3750',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(42,39,57,0.76)',      // vidrio violeta translúcido
       '--border-glass': 'rgba(205,214,244,0.12)',
       '--radius-xl': '28px',
@@ -270,6 +276,7 @@ export const THEMES = {
       // Tarjetas — blanco marfil con tinte rosado mínimo
       '--bg-card': '#FBF4F6',
       '--bg-dark-card': '#281820',
+      '--bg-plastic': '#E3C9D0',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(248,242,245,0.78)',   // vidrio rosado suave
       '--border-glass': 'rgba(168,72,106,0.18)',
       '--radius-xl': '28px',

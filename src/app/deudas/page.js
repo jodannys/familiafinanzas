@@ -6,7 +6,7 @@ import Modal from '@/components/ui/Modal'
 import ConfirmDialog, { useConfirm } from '@/components/ui/ConfirmDialog'
 import {
   Plus, Loader2, Trash2, CreditCard, Landmark, HandCoins,
-  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle, MoreHorizontal,
+  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle,
   ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users, List
 } from 'lucide-react'
 import InfoTip from '@/components/ui/InfoTip'
@@ -20,6 +20,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas, capitalVivo } from './useDeudas'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import HistorialDeudas from './HistorialDeudas'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 function SortableItem({ id, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
@@ -92,7 +93,7 @@ const SPAN_PC = { 1: 'md:col-span-1', 2: 'md:col-span-2', 3: 'md:col-span-3', 4:
 // Trozos de la barra de cuotas (solo colores del tema)
 const SEGMENTO = {
   pagada: { color: 'var(--accent-green)', texto: 'pagada' },
-  proxima: { color: 'var(--accent-terra)', texto: 'la próxima' },
+  proxima: { color: 'var(--accent-gold)', texto: 'la próxima' },
   atrasada: { color: 'var(--accent-rose)', texto: 'atrasada' },
   pendiente: { color: 'var(--progress-track)', texto: 'por pagar' },
 }
@@ -262,7 +263,6 @@ export default function DeudasPage() {
   const [expandido, setExpandido] = useState(null)
   const [tablaVisible, setTablaVisible] = useState(null)
   const [cardActiva, setCardActiva] = useState(null)
-  const [menuDeuda, setMenuDeuda] = useState(null) // menú "Más" abierto
 
   const [modalDeuda, setModalDeuda] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -942,13 +942,7 @@ export default function DeudasPage() {
 
                         {/* ── FILA SUPERIOR: identidad + pendiente + asa (todo centrado en la misma línea) ── */}
                         <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl flex-shrink-0"
-                            style={{
-                              background: `color-mix(in srgb, ${d.color || cfg.color} 14%, transparent)`,
-                              border: `1px solid color-mix(in srgb, ${d.color || cfg.color} 25%, transparent)`,
-                            }}>
-                            <span className="leading-none">{d.emoji}</span>
-                          </div>
+                          <EmojiTile emoji={d.emoji} color={d.color || cfg.color} size="lg" />
                           <div className="min-w-0 flex-1">
                             <p className="text-base font-semibold tracking-tight truncate leading-tight" style={{ color: 'var(--text-primary)' }}>
                               {d.nombre}
@@ -1169,38 +1163,30 @@ export default function DeudasPage() {
                                     Cuotas mes a mes
                                   </AccionBtn>
                                 )}
-                                <AccionBtn icon={MoreHorizontal} activo={menuDeuda === d.id}
-                                  onClick={() => setMenuDeuda(menuDeuda === d.id ? null : d.id)}
-                                  bg="var(--bg-secondary)" color="var(--text-secondary)">
-                                  Más
+                                {d.telefono && (
+                                  <AccionBtn icon={MessageCircle}
+                                    onClick={() => {
+                                      const phone = d.telefono.replace(/\D/g, '')
+                                      const monto = formatCurrency(Math.min(cuotaMes || d.pendiente || 0, d.pendiente || Infinity))
+                                      const msg = esMeDeben
+                                        ? `Hola! 👋 Te recuerdo el pago de *${d.nombre}* por *${monto}*. ¡Gracias! 🙏`
+                                        : `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
+                                      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
+                                    }}
+                                    bg="color-mix(in srgb, var(--accent-green) 10%, transparent)" color="var(--accent-green)">
+                                    WhatsApp
+                                  </AccionBtn>
+                                )}
+                                {/* Editar y eliminar a la vista (antes estaban dentro de «Más») */}
+                                <AccionBtn icon={Pencil} onClick={() => abrirEdicion(d)}
+                                  bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)" color="var(--accent-blue)">
+                                  Editar
+                                </AccionBtn>
+                                <AccionBtn icon={Trash2} onClick={() => handleDeleteDeuda(d.id)}
+                                  bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)" color="var(--accent-rose)">
+                                  Eliminar
                                 </AccionBtn>
                               </div>
-                              {menuDeuda === d.id && (
-                                <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                                  {d.telefono && (
-                                    <AccionBtn icon={MessageCircle}
-                                      onClick={() => {
-                                        const phone = d.telefono.replace(/\D/g, '')
-                                        const monto = formatCurrency(Math.min(cuotaMes || d.pendiente || 0, d.pendiente || Infinity))
-                                        const msg = esMeDeben
-                                          ? `Hola! 👋 Te recuerdo el pago de *${d.nombre}* por *${monto}*. ¡Gracias! 🙏`
-                                          : `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
-                                        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
-                                      }}
-                                      bg="color-mix(in srgb, var(--accent-green) 10%, transparent)" color="var(--accent-green)">
-                                      {esMeDeben ? 'Recordar por WhatsApp' : 'Avisar por WhatsApp'}
-                                    </AccionBtn>
-                                  )}
-                                  <AccionBtn icon={Pencil} onClick={() => { setMenuDeuda(null); abrirEdicion(d) }}
-                                    bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)" color="var(--accent-blue)">
-                                    Editar
-                                  </AccionBtn>
-                                  <AccionBtn icon={Trash2} onClick={() => { setMenuDeuda(null); handleDeleteDeuda(d.id) }}
-                                    bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)" color="var(--accent-rose)">
-                                    Eliminar
-                                  </AccionBtn>
-                                </div>
-                              )}
                             </div>
                           </div>
                         </div>

@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { tieneLetraEnMes, cuotaVigente } from '@/lib/utils'
 import ListaCategorias, { filtrarCategorias, FILTROS_CAT } from '@/components/presupuesto/ListaCategorias'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 const BLOQUES_META = [
   { id: 'necesidades', nombre: 'Necesidades', icon: Home, color: 'var(--accent-blue)', pct: 50, descripcion: 'Gastos obligatorios del mes' },
@@ -1155,7 +1156,7 @@ export default function PresupuestoPage() {
                         ? 'color-mix(in srgb, var(--accent-green) 4%, transparent)'
                         : 'transparent',
                     }}>
-                      <span style={{ fontSize: 18, flexShrink: 0 }}>{d.emoji}</span>
+                      <EmojiTile emoji={d.emoji} color={d.color} size="sm" />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {d.nombre}
@@ -1458,7 +1459,7 @@ export default function PresupuestoPage() {
                                       borderBottom: i < metas.length - 1 ? '1px solid var(--border-glass)' : 'none',
                                     }}>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                        <span style={{ fontSize: 16, flexShrink: 0 }}>{m.emoji}</span>
+                                        <EmojiTile emoji={m.emoji} color={m.color} size="sm" />
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                           <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                             {m.nombre}
@@ -1545,7 +1546,7 @@ export default function PresupuestoPage() {
                                       borderBottom: i < inversiones.length - 1 ? '1px solid var(--border-glass)' : 'none',
                                     }}>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                        <span style={{ fontSize: 16, flexShrink: 0 }}>{inv.emoji}</span>
+                                        <EmojiTile emoji={inv.emoji} color={inv.color} size="sm" />
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                           <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                             {inv.nombre}
@@ -1704,7 +1705,7 @@ export default function PresupuestoPage() {
                             borderBottom: i < deudas.length - 1 ? '1px solid var(--border-glass)' : 'none',
                             background: pagadaEsteMes ? 'color-mix(in srgb, var(--accent-green) 4%, transparent)' : 'transparent',
                           }}>
-                            <span style={{ fontSize: 18, flexShrink: 0 }}>{d.emoji}</span>
+                            <EmojiTile emoji={d.emoji} color={d.color} size="sm" />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {d.nombre}

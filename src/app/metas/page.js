@@ -14,6 +14,7 @@ import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 function SortableItem({ id, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
@@ -471,10 +472,7 @@ export default function MetasPage() {
                         }}>
 
                         <div className="flex items-center gap-3 mb-3">
-                          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
-                            style={{ background: `${meta.color}15` }}>
-                            {getFlagEmoji(meta.emoji)}
-                          </div>
+                          <EmojiTile emoji={getFlagEmoji(meta.emoji)} color={meta.color} size="lg" />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-0.5">
                               <p className="font-semibold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
@@ -642,10 +640,7 @@ export default function MetasPage() {
                           background: 'color-mix(in srgb, var(--accent-green) 6%, transparent)',
                           border: '1px solid color-mix(in srgb, var(--accent-green) 15%, transparent)',
                         }}>
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-base flex-shrink-0"
-                          style={{ background: `${meta.color}15` }}>
-                          {getFlagEmoji(meta.emoji)}
-                        </div>
+                        <EmojiTile emoji={getFlagEmoji(meta.emoji)} color={meta.color} size="sm" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{meta.nombre}</p>
                           <p className="text-[10px]" style={{ color: 'var(--accent-green)' }}>

@@ -13,6 +13,7 @@ import { FinanceChart } from '@/components/ui/FinanceChart'
 import AgendaWidget from '@/components/agenda/AgendaWidget'
 import Link from 'next/link'
 import { generarInsights } from '@/lib/insights'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -557,7 +558,7 @@ export default function Dashboard() {
                   background: `color-mix(in srgb, ${color} 7%, var(--bg-card))`,
                   border: `1px solid color-mix(in srgb, ${color} 18%, transparent)`,
                 }}>
-                <span className="text-base flex-shrink-0">{d.emoji}</span>
+                <EmojiTile emoji={d.emoji} color={color} size="sm" />
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{d.nombre}</p>
                   <p style={{ fontSize: 10, color }}>

@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
+import EmojiTile from '@/components/ui/EmojiTile'
 
 
 // ─── Tooltip del gráfico ─────────────────────────────────────────────────────
@@ -855,7 +856,7 @@ export default function InversionesPage() {
                 return (
                   <div key={inv.id} className="flex items-center gap-3 px-4 py-2.5"
                     style={{ background: 'var(--bg-card)' }}>
-                    <span className="text-base flex-shrink-0">{inv.emoji}</span>
+                    <EmojiTile emoji={inv.emoji} color={inv.color} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                         {inv.nombre}
@@ -992,10 +993,7 @@ export default function InversionesPage() {
                       : `1px solid ${colores.border}`,
                   }}>
 
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0"
-                    style={{ background: `${inv.color}18` }}>
-                    {inv.emoji}
-                  </div>
+                  <EmojiTile emoji={inv.emoji} color={inv.color} size="md" />
 
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold truncate leading-tight"
@@ -1138,10 +1136,7 @@ export default function InversionesPage() {
                     <button key={inv.id} onClick={() => setSelected(inv)}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-left"
                       style={{ background: 'var(--bg-secondary)', border: `1px solid ${colores.border}` }}>
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center text-base flex-shrink-0"
-                        style={{ background: `${inv.color}18` }}>
-                        {inv.emoji}
-                      </div>
+                      <EmojiTile emoji={inv.emoji} color={inv.color} size="sm" />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                           {inv.nombre}
@@ -1169,10 +1164,7 @@ export default function InversionesPage() {
 
               <div className="flex items-start justify-between gap-3 mb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
-                    style={{ background: `${selected.color}18` }}>
-                    {selected.emoji}
-                  </div>
+                  <EmojiTile emoji={selected.emoji} color={selected.color} size="lg" />
                   <div>
                     <p className="font-semibold text-sm leading-tight" style={{ color: 'var(--text-primary)' }}>
                       {selected.nombre}

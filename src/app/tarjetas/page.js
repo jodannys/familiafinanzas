@@ -5,6 +5,7 @@ import { Card, ProgressBar } from '@/components/ui/Card'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog, { useConfirm } from '@/components/ui/ConfirmDialog'
 import { Plus, Loader2, Trash2, Pencil, Pause, Play, CreditCard, Save, AlertTriangle, DollarSign } from 'lucide-react'
+import InfoTip from '@/components/ui/InfoTip'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
@@ -15,9 +16,21 @@ import { extractoTarjeta, tieneLetraEnMes, letraCubierta, cuotaVigente, mesQueCu
 import { MODALIDADES } from '@/lib/tarjetas'
 import { guardarTolerante } from '@/lib/guardarTolerante'
 
+// Marcas (redes) de tarjeta reales. Se muestran como texto en la tarjeta.
+const REDES = [
+  { v: 'visa', l: 'Visa', txt: 'VISA' },
+  { v: 'mastercard', l: 'Mastercard', txt: 'mastercard' },
+  { v: 'amex', l: 'American Express', txt: 'AMEX' },
+  { v: 'maestro', l: 'Maestro', txt: 'maestro' },
+  { v: 'discover', l: 'Discover', txt: 'DISCOVER' },
+  { v: 'unionpay', l: 'UnionPay', txt: 'UnionPay' },
+  { v: 'jcb', l: 'JCB', txt: 'JCB' },
+  { v: 'diners', l: 'Diners Club', txt: 'Diners Club' },
+]
+
 const FORM_VACIO = {
   nombre_tarjeta: '', banco: '', limite_credito: '',
-  dia_corte: '', dia_pago: '', estado: 'activa', color: '', tipo_tarjeta: 'credito',
+  dia_corte: '', dia_pago: '', estado: 'activa', color: '', tipo_tarjeta: 'credito', red: '',
   modalidad_pago: 'total', cuota_fija: '', porcentaje_pago: '', pago_minimo: '', tin_aplazado: '', tae_aplazado: '',
 }
 
@@ -60,6 +73,8 @@ export default function TarjetasPage() {
   const [deudas, setDeudas] = useState([])
   const [movsPorDeuda, setMovsPorDeuda] = useState({})
   const [usadoPorTarjeta, setUsadoPorTarjeta] = useState({})
+  // Pagos con débito apuntados en Gastos (este mes y el anterior)
+  const [debito, setDebito] = useState({ total: 0, pagos: 0, ultimo: null, mesPasado: 0 })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
@@ -102,15 +117,27 @@ export default function TarjetasPage() {
   async function cargar(activo = true) {
     setLoading(true)
 
+    // Rango: desde el día 1 del mes pasado hasta hoy
+    const hoy = new Date()
+    const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const inicioMes = ymd(new Date(hoy.getFullYear(), hoy.getMonth(), 1))
+    const inicioMesPasado = ymd(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1))
+    const finMes = ymd(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0))
+
     const [
       { data: tarjetasData, error: e1 },
       { data: deudasTarjeta },
+      { data: gastosDebito },
     ] = await Promise.all([
       supabase.from('perfiles_tarjetas').select('*').order('created_at', { ascending: false }),
       supabase.from('deudas')
         .select('*')
         .eq('tipo_deuda', 'tarjeta')
         .order('created_at', { ascending: false }),
+      supabase.from('movimientos')
+        .select('monto, fecha')
+        .eq('tipo', 'egreso').eq('metodo_pago', 'debito')
+        .gte('fecha', inicioMesPasado).lte('fecha', finMes),
     ])
 
     if (e1 || !activo) { if (activo) setLoading(false); return }
@@ -121,6 +148,16 @@ export default function TarjetasPage() {
 
     setTarjetas(tarjetasData || [])
     setDeudas(todasDeudas)
+
+    // Resumen de pagos con débito
+    const gd = gastosDebito || []
+    const esteMes = gd.filter(g => g.fecha >= inicioMes)
+    setDebito({
+      total: esteMes.reduce((t, g) => t + (parseFloat(g.monto) || 0), 0),
+      pagos: esteMes.length,
+      ultimo: esteMes.reduce((max, g) => (g.fecha > (max || '') ? g.fecha : max), null),
+      mesPasado: gd.filter(g => g.fecha < inicioMes).reduce((t, g) => t + (parseFloat(g.monto) || 0), 0),
+    })
 
     const usado = {}
     ;(tarjetasData || []).forEach(t => { usado[t.id] = 0 })
@@ -167,6 +204,7 @@ export default function TarjetasPage() {
         estado: tarjeta.estado || 'activa',
         color: tarjeta.color || themeColors[0] || '',
         tipo_tarjeta: tarjeta.tipo_tarjeta || 'credito',
+        red: tarjeta.red || '',
         modalidad_pago: tarjeta.modalidad_pago || 'total',
         cuota_fija: tarjeta.cuota_fija?.toString() || '',
         porcentaje_pago: tarjeta.porcentaje_pago?.toString() || '',
@@ -205,6 +243,7 @@ export default function TarjetasPage() {
       nombre_tarjeta: form.nombre_tarjeta,
       banco: form.banco,
       tipo_tarjeta: esDebito ? 'debito' : 'credito',
+      red: form.red || null,
       limite_credito: esDebito ? 0 : (parseFloat(form.limite_credito) || 0),
       dia_corte: esDebito ? null : diaCorte,
       dia_pago: esDebito ? null : diaPago,
@@ -220,16 +259,21 @@ export default function TarjetasPage() {
 
     // Columnas nuevas: si falta la migración, se guarda sin ellas en vez de fallar.
     // Una tarjeta de débito sí necesita tipo_tarjeta (si no, se guardaría como crédito).
-    const opcionales = ['modalidad_pago', 'cuota_fija', 'porcentaje_pago', 'pago_minimo', 'tin_aplazado', 'tae_aplazado']
+    const opcionales = ['modalidad_pago', 'cuota_fija', 'porcentaje_pago', 'pago_minimo', 'tin_aplazado', 'tae_aplazado', 'red']
+    const avisarSinRed = (omitidas = []) => {
+      if (omitidas.includes('red') && form.red)
+        toast('Tarjeta guardada, pero sin la marca: falta aplicar en Supabase 20261203_tarjetas_red.sql', 'warning')
+    }
     if (!esDebito) opcionales.push('tipo_tarjeta')
     const errorMsg = (err) => /tipo_tarjeta/.test(err?.message || '')
       ? 'Para tarjetas de débito falta aplicar la migración 20261201_tarjetas_debito.sql en Supabase (SQL Editor).'
       : ('Error al guardar la tarjeta: ' + (err?.message || ''))
 
     if (editingId) {
-      const { error } = await guardarTolerante(
+      const { error, omitidas } = await guardarTolerante(
         pl => supabase.from('perfiles_tarjetas').update(pl).eq('id', editingId), payload, opcionales)
       if (error) { toast(errorMsg(error)); setSaving(false); return }
+      avisarSinRed(omitidas)
       // Las compras de esta tarjeta usan su corte y día de pago.
       // (Se omiten compras antiguas cuya fecha guardada ya era la de pago, para no moverlas un mes.)
       const yaEsFechaPago = (d) => diaCorte && diaPago && diaPago > diaCorte
@@ -244,9 +288,10 @@ export default function TarjetasPage() {
       setDeudas(prev => prev.map(d => ids.has(d.id) ? { ...d, dia_corte: diaCorte, dia_pago: diaPago } : d))
       setTarjetas(prev => prev.map(t => t.id === editingId ? { ...t, ...payload } : t))
     } else {
-      const { data, error } = await guardarTolerante(
+      const { data, error, omitidas } = await guardarTolerante(
         pl => supabase.from('perfiles_tarjetas').insert([pl]).select(), payload, opcionales)
       if (error) { toast(errorMsg(error)); setSaving(false); return }
+      avisarSinRed(omitidas)
       if (data?.[0]) {
         setTarjetas(prev => [data[0], ...prev])
         setUsadoPorTarjeta(prev => ({ ...prev, [data[0].id]: 0 }))
@@ -449,133 +494,223 @@ export default function TarjetasPage() {
             const extracto = calcularExtracto(t, deudasCard.filter(d => d.estado !== 'pagada'), movsPorDeuda)
             const modalidad = MODALIDADES.find(m => m.v === (t.modalidad_pago || 'total'))
             const esDebito = t.tipo_tarjeta === 'debito'
+            const c = t.color || 'var(--accent-main)' // color de la tarjeta (o el del tema)
 
             return (
               <Card key={t.id}
                 onClick={() => setSelectedId(isSelected ? null : t.id)}
                 className={`cursor-pointer transition-all ${t.estado === 'pausada' ? 'opacity-60' : ''}`}
                 style={{
-                  border: isSelected ? `1px solid ${t.color}80` : '1px solid transparent',
-                  padding: '16px',
+                  padding: 14,
+                  border: `1px solid color-mix(in srgb, ${c} ${isSelected ? 45 : 18}%, transparent)`,
                 }}>
 
-                {/* Cabecera */}
-                <div className="flex justify-between items-start mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                      style={{ background: `${t.color}20`, color: t.color }}>
-                      <CreditCard size={20} />
+                {/* ── Tarjeta "de plástico" pintada con su color (mezclado con el fondo del tema) ── */}
+                <div className="relative overflow-hidden rounded-2xl p-4 flex flex-col justify-between aspect-[1.586/1] md:aspect-auto md:h-48"
+                  style={{
+                    // Base arena del tema (--bg-plastic) con un toque del color de la tarjeta
+                    background: `linear-gradient(135deg, color-mix(in srgb, ${c} 22%, var(--bg-plastic)) 0%, color-mix(in srgb, ${c} 8%, var(--bg-plastic)) 100%)`,
+                    border: `1px solid color-mix(in srgb, ${c} 22%, transparent)`,
+                    boxShadow: 'var(--shadow-md)',
+                  }}>
+                  {/* Brillo decorativo */}
+                  <div className="pointer-events-none absolute -right-12 -top-16 w-48 h-48 rounded-full"
+                    style={{ background: 'color-mix(in srgb, var(--bg-card) 22%, transparent)' }} />
+                  <div className="pointer-events-none absolute -left-10 -bottom-20 w-44 h-44 rounded-full"
+                    style={{ background: `color-mix(in srgb, ${c} 18%, transparent)` }} />
+
+                  <div className="relative flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-medium leading-none"
+                        style={{ color: 'color-mix(in srgb, var(--text-primary) 70%, transparent)' }}>
+                        {esDebito ? 'Débito' : 'Crédito'}
+                      </p>
+                      <h3 className="text-lg font-semibold tracking-tight leading-tight mt-1.5 truncate"
+                        style={{ color: 'var(--text-primary)' }}>
+                        {t.banco ? `${t.banco} - ${t.nombre_tarjeta}` : t.nombre_tarjeta}
+                      </h3>
                     </div>
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase leading-none mb-1"
-                        style={{ color: 'var(--text-muted)' }}>{t.banco || '—'}</p>
-                      <h3 className="font-semibold text-sm leading-none"
-                        style={{ color: 'var(--text-primary)' }}>{t.nombre_tarjeta}</h3>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      {t.estado === 'pausada' && (
+                        <span className="inline-flex items-center h-6 px-2 rounded-lg text-[10px] font-semibold uppercase leading-none"
+                          style={{ background: 'color-mix(in srgb, var(--bg-card) 60%, transparent)', color: 'var(--text-secondary)' }}>
+                          Pausada
+                        </span>
+                      )}
+                      <CreditCard size={22} strokeWidth={1.75} style={{ color: `color-mix(in srgb, ${c} 75%, var(--text-primary))` }} />
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                      style={{ background: `color-mix(in srgb, ${t.color} 12%, transparent)`, color: t.color }}>
-                      {esDebito ? 'Débito' : 'Crédito'}
+
+                  <div className="relative flex items-end justify-between gap-3">
+                    <span className="text-base font-semibold tracking-[0.2em] leading-none"
+                      style={{ color: 'color-mix(in srgb, var(--text-primary) 75%, transparent)' }}>
+                      •••• ••••
                     </span>
-                    {t.estado === 'pausada' && (
-                      <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                        style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
-                        Pausada
-                      </span>
-                    )}
+                    {(() => {
+                      const red = REDES.find(r => r.v === t.red)
+                      return red ? (
+                        <span className="font-marca font-black italic tracking-tight text-xl uppercase leading-none"
+                          style={{ color: 'var(--text-primary)' }}>
+                          {red.txt}
+                        </span>
+                      ) : null
+                    })()}
                   </div>
                 </div>
 
-                {/* Barra de uso */}
-                {!esDebito && (<>
-                <div className="space-y-2 mb-4">
-                  <div className="flex justify-between items-baseline">
-                    <span className="text-[10px] font-semibold uppercase"
-                      style={{ color: 'var(--text-muted)' }}>Usado</span>
-                    <span className="text-sm font-semibold"
-                      style={{ color: t.color }}>{formatCurrency(usado)}</span>
-                  </div>
-                  <ProgressBar value={usado} max={limite} color={pctUsado > 80 ? 'var(--accent-rose)' : t.color} />
-                  <div className="flex justify-between text-[10px] font-semibold"
-                    style={{ color: 'var(--text-muted)' }}>
-                    <span>{pctUsado}% usado</span>
-                    <span style={{ color: 'var(--accent-green)' }}>Disp: {formatCurrency(disponible)}</span>
-                  </div>
-                  {pctUsado >= 75 && limite > 0 && (
-                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg mt-1"
-                      style={{ background: `color-mix(in srgb, var(--accent-rose) ${pctUsado >= 90 ? 12 : 8}%, transparent)` }}>
-                      <AlertTriangle size={10} style={{ color: 'var(--accent-rose)', flexShrink: 0 }} />
-                      <p className="text-[9px] font-semibold" style={{ color: 'var(--accent-rose)' }}>
-                        {pctUsado >= 90 ? `¡Límite casi agotado! Solo quedan ${formatCurrency(disponible)}` : `Cerca del límite — ${formatCurrency(disponible)} disponible`}
-                      </p>
+                {/* ── Panel de datos ── */}
+                <div className="mt-3 space-y-3">
+
+                  {/* Débito: lo pagado con débito este mes (no genera deuda) */}
+                  {esDebito && (() => {
+                    const numDebito = tarjetas.filter(x => x.tipo_tarjeta === 'debito').length
+                    const dif = debito.total - debito.mesPasado
+                    return (
+                      <div className="rounded-2xl p-3.5"
+                        style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-glass)' }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center text-[10px] font-semibold uppercase leading-none" style={{ color: 'var(--text-muted)' }}>
+                            {numDebito > 1 ? 'Pagado con débito este mes' : 'Pagado este mes'}
+                            <InfoTip size={10}>
+                              La suma de los gastos que apuntaste en Gastos como «Débito».
+                              {numDebito > 1 ? ' Incluye todas tus tarjetas de débito, porque el gasto no guarda con cuál pagaste.' : ''}
+                            </InfoTip>
+                          </span>
+                          <span className="text-base font-bold tabular-nums leading-none" style={{ color: c }}>
+                            {formatCurrency(debito.total)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 mt-2.5 text-[11px] leading-none" style={{ color: 'var(--text-muted)' }}>
+                          <span>
+                            {debito.pagos > 0
+                              ? `${debito.pagos} ${debito.pagos === 1 ? 'pago' : 'pagos'} · último el ${fmtCorto(new Date(debito.ultimo + 'T12:00:00'))}`
+                              : 'Aún no hay pagos este mes'}
+                          </span>
+                          {debito.mesPasado > 0 && (
+                            <span className="tabular-nums">
+                              Mes pasado {formatCurrency(debito.mesPasado)}
+                              {debito.pagos > 0 && Math.abs(dif) >= 0.01 && (
+                                <b style={{ color: dif > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
+                                  {' '}{dif > 0 ? '▲' : '▼'}
+                                </b>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+
+                  {/* Crédito: lo usado del límite */}
+                  {!esDebito && (
+                    <div className="rounded-2xl p-3.5 space-y-2"
+                      style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-glass)' }}>
+                      <div className="flex justify-between items-center">
+                        <span className="text-[10px] font-semibold uppercase leading-none" style={{ color: 'var(--text-muted)' }}>Usado</span>
+                        <span className="text-base font-bold tabular-nums leading-none" style={{ color: c }}>{formatCurrency(usado)}</span>
+                      </div>
+                      <ProgressBar value={usado} max={limite} color={pctUsado > 80 ? 'var(--accent-rose)' : c} className="!h-2" />
+                      <div className="flex justify-between text-[11px] font-semibold leading-none" style={{ color: 'var(--text-muted)' }}>
+                        <span>{pctUsado}% usado</span>
+                        <span style={{ color: 'var(--accent-green)' }}>Disponible {formatCurrency(disponible)}</span>
+                      </div>
+                      {pctUsado >= 75 && limite > 0 && (
+                        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg"
+                          style={{ background: `color-mix(in srgb, var(--accent-rose) ${pctUsado >= 90 ? 12 : 8}%, transparent)` }}>
+                          <AlertTriangle size={11} style={{ color: 'var(--accent-rose)', flexShrink: 0 }} />
+                          <p className="text-[11px] font-semibold" style={{ color: 'var(--accent-rose)' }}>
+                            {pctUsado >= 90 ? `¡Límite casi agotado! Solo quedan ${formatCurrency(disponible)}` : `Cerca del límite — ${formatCurrency(disponible)} disponible`}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
 
-                </>)}
-
-                {/* Extracto: periodo de corte y fecha límite */}
-                {extracto && !esDebito && (
-                  <div className="rounded-xl px-3 py-2.5 mb-3 space-y-1"
-                    style={{
-                      background: extracto.enVentana
-                        ? `color-mix(in srgb, ${extracto.diasLimite <= 3 ? 'var(--accent-rose)' : 'var(--accent-terra)'} 9%, transparent)`
-                        : 'var(--bg-secondary)',
-                    }}>
-                    <div className="flex justify-between items-baseline gap-2">
-                      <span className="text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
-                        {extracto.enVentana ? 'Extracto a pagar' : 'Extracto en curso'}
-                      </span>
-                      <span className="text-sm font-semibold" style={{ color: extracto.enVentana ? 'var(--accent-rose)' : 'var(--text-secondary)' }}>
-                        {formatCurrency(extracto.importe)}
-                      </span>
-                    </div>
-                    <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      Compras del {fmtCorto(extracto.inicio)} al {fmtCorto(extracto.corte)}
-                      {' · '}
-                      {extracto.enVentana
-                        ? <b style={{ color: 'var(--text-secondary)' }}>paga antes del {fmtCorto(extracto.limite)} ({extracto.diasLimite} {extracto.diasLimite === 1 ? 'día' : 'días'})</b>
-                        : <>se calcula el {fmtCorto(extracto.corte)} y se paga antes del {fmtCorto(extracto.limite)}</>}
-                    </p>
-                    {extracto.pagado > 0 && (
-                      <p className="text-[10px] font-semibold" style={{ color: 'var(--accent-green)' }}>
-                        ✓ Ya pagado {formatCurrency(extracto.pagado)}{extracto.importe <= 0 ? ' · extracto al día' : ''}
+                  {/* Extracto: periodo de corte y fecha límite */}
+                  {extracto && !esDebito && (
+                    <div className="rounded-2xl px-3.5 py-3 space-y-1"
+                      style={{
+                        background: extracto.enVentana
+                          ? `color-mix(in srgb, ${extracto.diasLimite <= 3 ? 'var(--accent-rose)' : 'var(--accent-terra)'} 9%, transparent)`
+                          : 'var(--bg-secondary)',
+                        border: '1px solid var(--border-glass)',
+                      }}>
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase leading-none" style={{ color: 'var(--text-muted)' }}>
+                          {extracto.enVentana ? 'Extracto a pagar' : 'Extracto en curso'}
+                        </span>
+                        <span className="text-sm font-bold tabular-nums leading-none" style={{ color: extracto.enVentana ? 'var(--accent-rose)' : 'var(--text-secondary)' }}>
+                          {formatCurrency(extracto.importe)}
+                        </span>
+                      </div>
+                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        Compras del {fmtCorto(extracto.inicio)} al {fmtCorto(extracto.corte)}
+                        {' · '}
+                        {extracto.enVentana
+                          ? <b style={{ color: 'var(--text-secondary)' }}>paga antes del {fmtCorto(extracto.limite)} ({extracto.diasLimite} {extracto.diasLimite === 1 ? 'día' : 'días'})</b>
+                          : <>se calcula el {fmtCorto(extracto.corte)} y se paga antes del {fmtCorto(extracto.limite)}</>}
                       </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Días de corte y pago */}
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-3 text-[11px] font-semibold"
-                    style={{ color: 'var(--text-secondary)' }}>
-                    {t.dia_corte && <span>Corte: día {t.dia_corte}</span>}
-                    {t.dia_pago && <span>Pago: día {t.dia_pago}</span>}
-                    {modalidad && !esDebito && <span style={{ color: 'var(--text-muted)' }}>{modalidad.l}{t.tin_aplazado ? ` · TIN ${t.tin_aplazado}%` : ''}</span>}
-                  </div>
-                  {isSelected && (
-                    <div className="flex gap-1">
-                      <IconBtn
-                        onClick={e => { e.stopPropagation(); handleToggleEstado(t) }}
-                        bg="var(--bg-secondary)" color={t.color}
-                        title={t.estado === 'pausada' ? 'Activar' : 'Pausar'}>
-                        {t.estado === 'pausada' ? <Play size={14} /> : <Pause size={14} />}
-                      </IconBtn>
-                      <IconBtn
-                        onClick={e => { e.stopPropagation(); openModal(t) }}
-                        bg="var(--bg-secondary)" color="var(--text-secondary)"
-                        title="Editar">
-                        <Pencil size={14} />
-                      </IconBtn>
-                      <IconBtn
-                        onClick={e => { e.stopPropagation(); handleDelete(t.id) }}
-                        bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)"
-                        color="var(--accent-rose)"
-                        title="Eliminar">
-                        <Trash2 size={14} />
-                      </IconBtn>
+                      {extracto.pagado > 0 && (
+                        <p className="text-[11px] font-semibold" style={{ color: 'var(--accent-green)' }}>
+                          ✓ Ya pagado {formatCurrency(extracto.pagado)}{extracto.importe <= 0 ? ' · extracto al día' : ''}
+                        </p>
+                      )}
                     </div>
+                  )}
+
+                  {/* Datos en filas, como una ficha */}
+                  {(() => {
+                    const filas = esDebito
+                      ? [{ l: 'Cómo funciona', v: 'Sale directo de tu cuenta' }, { l: 'Deuda e intereses', v: 'No genera' }]
+                      : [
+                        ...(limite > 0 ? [{ l: 'Límite de crédito', v: `${formatCurrency(usado)} / ${formatCurrency(limite)}` }] : []),
+                        ...(t.dia_corte ? [{ l: 'Día de cierre', v: `Día ${t.dia_corte}` }] : []),
+                        ...(t.dia_pago ? [{ l: 'Día de pago', v: `Día ${t.dia_pago}` }] : []),
+                        ...(modalidad ? [{ l: 'Forma de pago', v: `${modalidad.l}${t.tin_aplazado ? ` · ${t.tin_aplazado}%` : ''}` }] : []),
+                      ]
+                    if (!filas.length) return null
+                    return (
+                      <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--border-glass)' }}>
+                        {filas.map((f, j) => (
+                          <div key={f.l} className="flex items-center justify-between gap-3 px-3.5 h-10"
+                            style={{ borderTop: j ? '1px solid var(--border-glass)' : 'none' }}>
+                            <span className="text-[12px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>{f.l}</span>
+                            <span className="text-[12px] font-semibold tabular-nums leading-none truncate" style={{ color: 'var(--text-primary)' }}>{f.v}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  })()}
+
+                  {/* Acciones a la vista, todas de la misma altura */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <button type="button"
+                      onClick={e => { e.stopPropagation(); handleToggleEstado(t) }}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97]"
+                      style={{ background: 'var(--accent-green)', color: 'var(--text-on-dark)', border: '1px solid var(--accent-green)' }}>
+                      {t.estado === 'pausada' ? <Play size={13} /> : <Pause size={13} />}
+                      {t.estado === 'pausada' ? 'Activar' : 'Pausar'}
+                    </button>
+                    <button type="button"
+                      onClick={e => { e.stopPropagation(); openModal(t) }}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97]"
+                      style={{ background: 'var(--accent-terra)', color: 'var(--text-on-dark)', border: '1px solid var(--accent-terra)' }}>
+                      <Pencil size={13} /> Editar
+                    </button>
+                    <button type="button"
+                      onClick={e => { e.stopPropagation(); handleDelete(t.id) }}
+                      className="inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97]"
+                      style={{ background: 'color-mix(in srgb, var(--accent-rose) 10%, transparent)', color: 'var(--accent-rose)', border: '1px solid color-mix(in srgb, var(--accent-rose) 22%, transparent)' }}>
+                      <Trash2 size={13} /> Eliminar
+                    </button>
+                  </div>
+                  {!esDebito && (
+                    <button type="button"
+                      onClick={e => { e.stopPropagation(); setSelectedId(isSelected ? null : t.id) }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl text-[12px] font-semibold leading-none"
+                      style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-glass)' }}>
+                      {isSelected ? 'Ocultar compras y simulador' : 'Ver compras y simulador'}
+                    </button>
                   )}
                 </div>
 
@@ -781,6 +916,27 @@ export default function TarjetasPage() {
               Sin límite, corte ni intereses: las compras salen directo de tu cuenta.
             </p>
           )}
+
+          {/* Marca de la tarjeta */}
+          <div>
+            <label className="ff-label mb-1.5 block">Marca de la tarjeta</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[{ v: '', l: 'Ninguna' }, ...REDES].map(r => {
+                const sel = (form.red || '') === r.v
+                return (
+                  <button key={r.v || 'ninguna'} type="button" onClick={() => setForm(p => ({ ...p, red: r.v }))}
+                    className="inline-flex items-center h-8 px-3 rounded-xl text-[12px] font-semibold leading-none transition-all"
+                    style={{
+                      background: sel ? 'color-mix(in srgb, var(--accent-main) 14%, transparent)' : 'var(--bg-secondary)',
+                      color: sel ? 'var(--accent-main)' : 'var(--text-muted)',
+                      border: `1px solid ${sel ? 'color-mix(in srgb, var(--accent-main) 35%, transparent)' : 'var(--border-glass)'}`,
+                    }}>
+                    {r.l}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
