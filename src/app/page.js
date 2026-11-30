@@ -239,29 +239,35 @@ function InsightsPanel({ movsMes, metas, deudas, inversiones, formatCurrency }) 
 function HealthBar({ pctGastos, pctAhorro, saldoLibre, ingresosMes }) {  // ✅ quitado pctDisp
   if (ingresosMes === 0) return null
   const pctLibre = Math.max(0, 100 - pctGastos - pctAhorro)
-  const libreColor = saldoLibre >= 0 ? 'var(--accent-blue)' : 'var(--accent-rose)'
+  // Colores con la personalidad de cada tema:
+  // Gastos = color principal · Ahorro = verde del tema · Libre = principal en claro (rojo si te pasas)
+  const libreColor = saldoLibre >= 0
+    ? 'color-mix(in srgb, var(--accent-main) 38%, var(--progress-track))'
+    : 'var(--accent-rose)'
+  const tramos = [
+    { label: 'Gastos', pct: pctGastos, color: 'var(--accent-main)' },
+    { label: 'Ahorro', pct: pctAhorro, color: 'var(--accent-green)' },
+    { label: 'Libre', pct: pctLibre, color: libreColor },
+  ]
 
   return (
     <div className="mb-7 animate-enter" style={{ animationDelay: '0.08s' }}>
-      <div style={{
-        height: 5, borderRadius: 999, overflow: 'hidden', display: 'flex',
-        background: 'var(--bg-secondary)',
-      }}>
-        <div style={{ width: `${pctGastos}%`, background: 'var(--accent-rose)', opacity: 0.75, transition: 'width 1s ease-out', flexShrink: 0 }} />
-        <div style={{ width: `${pctAhorro}%`, background: 'var(--accent-gold)', opacity: 0.75, transition: 'width 1s ease-out 0.1s', flexShrink: 0 }} />
-        <div style={{ width: `${pctLibre}%`, background: libreColor, opacity: 0.75, transition: 'width 1s ease-out 0.2s', flexShrink: 0 }} />  {/* ✅ */}
+      {/* Tramos separados y redondeados; el ancho de cada uno es su % (los de 0 % no se dibujan) */}
+      <div style={{ height: 7, display: 'flex', gap: 4 }}>
+        {tramos.filter(t => t.pct > 0).map((t, i) => (
+          <div key={t.label} style={{
+            flex: `${t.pct} 1 0`, minWidth: 10, borderRadius: 999,
+            background: t.color, transition: `flex-grow 1s ease-out ${i * 0.1}s`,
+          }} />
+        ))}
       </div>
-      <div className="flex items-center gap-5 mt-2">
-        {[
-          { label: 'Gastos', pct: pctGastos, color: 'var(--accent-rose)' },
-          { label: 'Ahorro', pct: pctAhorro, color: 'var(--accent-gold)' },
-          { label: 'Libre', pct: pctLibre, color: libreColor },
-        ].map(({ label, pct, color }) => (
+      <div className="flex items-center gap-5 mt-2.5">
+        {tramos.map(({ label, pct, color }) => (
           <div key={label} className="flex items-center gap-1.5">
-            <div style={{ width: 5, height: 5, borderRadius: 2, background: color, opacity: 0.8, flexShrink: 0 }} />
-            <span style={{ fontSize: 9, fontWeight: 500, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>
+            <div style={{ width: 7, height: 7, borderRadius: 999, background: color, flexShrink: 0 }} />
+            <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)', lineHeight: 1 }}>
               {label}{' '}
-              <span style={{ color, fontWeight: 700, opacity: 0.9 }}>{pct}%</span>
+              <span style={{ color, fontWeight: 700 }}>{pct}%</span>
             </span>
           </div>
         ))}

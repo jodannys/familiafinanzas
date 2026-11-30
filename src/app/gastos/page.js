@@ -276,6 +276,8 @@ export default function GastosPage() {
           pagadas: 0,
           estado: 'activa',
           perfil_tarjeta_id: tarjetaSeleccionada,
+          // La compra queda a nombre del titular de la tarjeta (si no tiene, el "¿quién?" del gasto)
+          quien: tarjeta?.quien || form.quien || null,
           dia_pago: tarjeta?.dia_pago || null,
           // Se guarda la fecha de compra + día de corte: la fecha de pago se calcula con el corte (lib/utils → rangoLetras)
           fecha_primer_pago: form.fecha,
@@ -283,7 +285,7 @@ export default function GastosPage() {
           color: tarjeta?.color || '#A44A3F',
           tasa: 0,
           tasa_interes: 0,
-        }, ['dia_corte']);
+        }, ['dia_corte', 'quien']);
 
         if (errDeuda) throw errDeuda;
 
@@ -878,7 +880,7 @@ export default function GastosPage() {
                             }}>
                             <span className="text-[11px] font-semibold flex-1 truncate"
                               style={{ color: isSel ? colores.rose : 'var(--text-primary)' }}>
-                              {t.nombre_tarjeta}{t.banco ? ` · ${t.banco}` : ''}
+                              {t.nombre_tarjeta}{t.banco ? ` · ${t.banco}` : ''}{t.quien && t.quien !== 'Ambos' ? ` · ${t.quien}` : ''}
                             </span>
                             {t.dia_pago && <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Día {t.dia_pago}</span>}
                             {isSel && <span style={{ color: colores.rose, fontSize: 12 }}>✓</span>}

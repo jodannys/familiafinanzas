@@ -409,6 +409,8 @@ export default function DeudasPage() {
       color: themeColors.includes(t.color) ? t.color : (themeColors[0] || t.color),
       dia_pago: t.dia_pago?.toString() || prev.dia_pago || '',
       dia_corte: t.dia_corte?.toString() || prev.dia_corte || '',
+      // La compra queda a nombre del titular de la tarjeta
+      quien: t.quien || prev.quien,
     }))
   }
 
@@ -1020,7 +1022,7 @@ export default function DeudasPage() {
                                 {esMeDeben ? '¡Cobrada!' : '¡Saldada!'}
                               </span>
                             ) : estadoLetra ? (
-                              <span className="inline-flex items-center h-[26px] px-2.5 rounded-lg text-[11px] font-semibold leading-none min-w-0 truncate"
+                              <span className="inline-flex items-center h-[26px] px-2.5 rounded-lg text-[11px] font-semibold leading-normal min-w-0 truncate"
                                 style={{
                                   background: estadoLetra.bg, color: estadoLetra.color,
                                   border: `1px solid color-mix(in srgb, ${estadoLetra.color} 22%, transparent)`,
@@ -1208,7 +1210,7 @@ export default function DeudasPage() {
                               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97] disabled:opacity-50 flex-shrink-0 max-w-[60%]"
                               style={BTN_PRINCIPAL}>
                               <Check size={14} strokeWidth={2.75} className="flex-shrink-0" />
-                              <span className="truncate">
+                              <span className="truncate leading-normal">
                                 {pagadaEsteMes
                                   ? (esMeDeben ? 'Cobrado este mes' : 'Pagado este mes')
                                   : `${esMeDeben ? 'Cobrar' : 'Pagar'} ${proxNumero ? `cuota ${proxNumero}` : 'este mes'}`}
@@ -1220,7 +1222,7 @@ export default function DeudasPage() {
                               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97] flex-shrink-0 max-w-[60%]"
                               style={BTN_PRINCIPAL}>
                               <Plus size={14} strokeWidth={2.75} className="flex-shrink-0" />
-                              <span className="truncate">{esMeDeben ? 'Apuntar cobro' : 'Apuntar pago'}</span>
+                              <span className="truncate leading-normal">{esMeDeben ? 'Apuntar cobro' : 'Apuntar pago'}</span>
                             </button>
                           )}
                         </div>
@@ -1546,7 +1548,7 @@ export default function DeudasPage() {
                           opacity: t.estado === 'pausada' ? 0.5 : 1,
                           cursor: t.estado === 'pausada' ? 'not-allowed' : 'pointer',
                         }}>
-                        💳 {t.nombre_tarjeta}
+                        💳 {t.nombre_tarjeta}{hayVariosMiembros && t.quien && t.quien !== 'Ambos' ? ` · ${t.quien}` : ''}
                         {t.estado === 'pausada' && (
                           <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full ml-1"
                             style={{ background: 'color-mix(in srgb, var(--accent-terra) 15%, transparent)', color: 'var(--accent-terra)' }}>

@@ -9,6 +9,7 @@ import InfoTip from '@/components/ui/InfoTip'
 import { supabase } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
+import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import SimuladorTarjeta from '@/components/tarjetas/SimuladorTarjeta'
@@ -30,7 +31,7 @@ const REDES = [
 
 const FORM_VACIO = {
   nombre_tarjeta: '', banco: '', limite_credito: '',
-  dia_corte: '', dia_pago: '', estado: 'activa', color: '', tipo_tarjeta: 'credito', red: '',
+  dia_corte: '', dia_pago: '', estado: 'activa', color: '', tipo_tarjeta: 'credito', red: '', quien: '',
   modalidad_pago: 'total', cuota_fija: '', porcentaje_pago: '', pago_minimo: '', tin_aplazado: '', tae_aplazado: '',
 }
 
@@ -85,6 +86,10 @@ export default function TarjetasPage() {
   const [formPago, setFormPago] = useState({ monto: '', descripcion: '', fecha: '' })
   const [savingPago, setSavingPago] = useState(false)
   const formatCurrency = useFormatCurrency()
+  // Propietario de cada tarjeta (miembros del hogar)
+  const { opcionesQuien, defaultQuien } = useQuien()
+  const hayVariosMiembros = opcionesQuien.length > 1
+  const [filtroQuien, setFiltroQuien] = useState('todos')
 
   const [form, setForm] = useState(FORM_VACIO)
 
@@ -205,6 +210,7 @@ export default function TarjetasPage() {
         color: tarjeta.color || themeColors[0] || '',
         tipo_tarjeta: tarjeta.tipo_tarjeta || 'credito',
         red: tarjeta.red || '',
+        quien: tarjeta.quien || '',
         modalidad_pago: tarjeta.modalidad_pago || 'total',
         cuota_fija: tarjeta.cuota_fija?.toString() || '',
         porcentaje_pago: tarjeta.porcentaje_pago?.toString() || '',
@@ -244,6 +250,7 @@ export default function TarjetasPage() {
       banco: form.banco,
       tipo_tarjeta: esDebito ? 'debito' : 'credito',
       red: form.red || null,
+      quien: form.quien || (hayVariosMiembros ? defaultQuien : null),
       limite_credito: esDebito ? 0 : (parseFloat(form.limite_credito) || 0),
       dia_corte: esDebito ? null : diaCorte,
       dia_pago: esDebito ? null : diaPago,
@@ -259,10 +266,12 @@ export default function TarjetasPage() {
 
     // Columnas nuevas: si falta la migración, se guarda sin ellas en vez de fallar.
     // Una tarjeta de débito sí necesita tipo_tarjeta (si no, se guardaría como crédito).
-    const opcionales = ['modalidad_pago', 'cuota_fija', 'porcentaje_pago', 'pago_minimo', 'tin_aplazado', 'tae_aplazado', 'red']
+    const opcionales = ['modalidad_pago', 'cuota_fija', 'porcentaje_pago', 'pago_minimo', 'tin_aplazado', 'tae_aplazado', 'red', 'quien']
     const avisarSinRed = (omitidas = []) => {
-      if (omitidas.includes('red') && form.red)
-        toast('Tarjeta guardada, pero sin la marca: falta aplicar en Supabase 20261203_tarjetas_red.sql', 'warning')
+      const falta = []
+      if (omitidas.includes('red') && form.red) falta.push('la marca (20261203_tarjetas_red.sql)')
+      if (omitidas.includes('quien') && hayVariosMiembros) falta.push('el titular (20261204_tarjetas_quien.sql)')
+      if (falta.length) toast(`Tarjeta guardada, pero sin ${falta.join(' ni ')}: falta aplicarlo en Supabase`, 'warning')
     }
     if (!esDebito) opcionales.push('tipo_tarjeta')
     const errorMsg = (err) => /tipo_tarjeta/.test(err?.message || '')
@@ -274,6 +283,12 @@ export default function TarjetasPage() {
         pl => supabase.from('perfiles_tarjetas').update(pl).eq('id', editingId), payload, opcionales)
       if (error) { toast(errorMsg(error)); setSaving(false); return }
       avisarSinRed(omitidas)
+      // Las compras de esta tarjeta pasan a nombre de su titular (también las que ya existían)
+      if (payload.quien && !omitidas?.includes('quien')) {
+        await supabase.from('deudas').update({ quien: payload.quien })
+          .eq('perfil_tarjeta_id', editingId).neq('estado', 'pagada')
+        setDeudas(prev => prev.map(d => d.perfil_tarjeta_id === editingId && d.estado !== 'pagada' ? { ...d, quien: payload.quien } : d))
+      }
       // Las compras de esta tarjeta usan su corte y día de pago.
       // (Se omiten compras antiguas cuya fecha guardada ya era la de pago, para no moverlas un mes.)
       const yaEsFechaPago = (d) => diaCorte && diaPago && diaPago > diaCorte
@@ -483,8 +498,23 @@ export default function TarjetasPage() {
           </button>
         </div>
       ) : (
+        <>
+        {hayVariosMiembros && (
+          <div className="flex items-center gap-1.5 mb-3 overflow-x-auto custom-scroll">
+            {[{ id: 'todos', label: 'Todas' }, ...opcionesQuien.map(o => o.id === 'Ambos' ? { ...o, label: 'Compartidas' } : o)].map(o => (
+              <button key={o.id} type="button" onClick={() => setFiltroQuien(o.id)}
+                className="inline-flex items-center h-8 px-3 rounded-full text-[12px] font-semibold leading-none flex-shrink-0 transition-all"
+                style={{
+                  background: filtroQuien === o.id ? 'var(--text-primary)' : 'var(--bg-secondary)',
+                  color: filtroQuien === o.id ? 'var(--bg-card)' : 'var(--text-muted)',
+                }}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {tarjetas.map((t) => {
+          {tarjetas.filter(t => filtroQuien === 'todos' || (t.quien || 'Ambos') === filtroQuien).map((t) => {
             const isSelected = selectedId === t.id
             const usado = usadoPorTarjeta[t.id] || 0
             const limite = t.limite_credito || 0
@@ -542,10 +572,18 @@ export default function TarjetasPage() {
                   </div>
 
                   <div className="relative flex items-end justify-between gap-3">
-                    <span className="text-base font-semibold tracking-[0.2em] leading-none"
-                      style={{ color: 'color-mix(in srgb, var(--text-primary) 75%, transparent)' }}>
-                      •••• ••••
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-base font-semibold tracking-[0.2em] leading-none"
+                        style={{ color: 'color-mix(in srgb, var(--text-primary) 75%, transparent)' }}>
+                        •••• ••••
+                      </span>
+                      {t.quien && hayVariosMiembros && (
+                        <span className="block text-[11px] font-semibold uppercase tracking-wider leading-normal mt-1.5 truncate"
+                          style={{ color: 'color-mix(in srgb, var(--text-primary) 80%, transparent)' }}>
+                          {t.quien === 'Ambos' ? 'Compartida' : t.quien}
+                        </span>
+                      )}
+                    </div>
                     {(() => {
                       const red = REDES.find(r => r.v === t.red)
                       return red ? (
@@ -660,9 +698,12 @@ export default function TarjetasPage() {
 
                   {/* Datos en filas, como una ficha */}
                   {(() => {
+                    const titular = t.quien && hayVariosMiembros
+                      ? [{ l: 'Titular', v: t.quien === 'Ambos' ? 'Compartida' : t.quien }] : []
                     const filas = esDebito
-                      ? [{ l: 'Cómo funciona', v: 'Sale directo de tu cuenta' }, { l: 'Deuda e intereses', v: 'No genera' }]
+                      ? [...titular, { l: 'Cómo funciona', v: 'Sale directo de tu cuenta' }, { l: 'Deuda e intereses', v: 'No genera' }]
                       : [
+                        ...titular,
                         ...(limite > 0 ? [{ l: 'Límite de crédito', v: `${formatCurrency(usado)} / ${formatCurrency(limite)}` }] : []),
                         ...(t.dia_corte ? [{ l: 'Día de cierre', v: `Día ${t.dia_corte}` }] : []),
                         ...(t.dia_pago ? [{ l: 'Día de pago', v: `Día ${t.dia_pago}` }] : []),
@@ -675,7 +716,7 @@ export default function TarjetasPage() {
                           <div key={f.l} className="flex items-center justify-between gap-3 px-3.5 h-10"
                             style={{ borderTop: j ? '1px solid var(--border-glass)' : 'none' }}>
                             <span className="text-[12px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>{f.l}</span>
-                            <span className="text-[12px] font-semibold tabular-nums leading-none truncate" style={{ color: 'var(--text-primary)' }}>{f.v}</span>
+                            <span className="text-[12px] font-semibold tabular-nums leading-normal truncate" style={{ color: 'var(--text-primary)' }}>{f.v}</span>
                           </div>
                         ))}
                       </div>
@@ -825,6 +866,7 @@ export default function TarjetasPage() {
             )
           })}
         </div>
+        </>
       )}
 
       {/* Modal pago directo */}
@@ -915,6 +957,32 @@ export default function TarjetasPage() {
             <p className="text-[10px] px-1 -mt-2" style={{ color: 'var(--text-muted)' }}>
               Sin límite, corte ni intereses: las compras salen directo de tu cuenta.
             </p>
+          )}
+
+          {/* Propietario: las compras con esta tarjeta quedan a su nombre */}
+          {hayVariosMiembros && (
+            <div>
+              <label className="ff-label mb-1.5 block">¿De quién es la tarjeta?</label>
+              <div className="flex flex-wrap gap-1.5">
+                {opcionesQuien.map(o => {
+                  const sel = (form.quien || defaultQuien) === o.id
+                  return (
+                    <button key={o.id} type="button" onClick={() => setForm(p => ({ ...p, quien: o.id }))}
+                      className="inline-flex items-center h-8 px-3 rounded-xl text-[12px] font-semibold leading-none transition-all"
+                      style={{
+                        background: sel ? 'color-mix(in srgb, var(--accent-main) 14%, transparent)' : 'var(--bg-secondary)',
+                        color: sel ? 'var(--accent-main)' : 'var(--text-muted)',
+                        border: `1px solid ${sel ? 'color-mix(in srgb, var(--accent-main) 35%, transparent)' : 'var(--border-glass)'}`,
+                      }}>
+                      {o.id === 'Ambos' ? 'Compartida' : o.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] mt-1.5 px-1" style={{ color: 'var(--text-muted)' }}>
+                Las compras con esta tarjeta quedarán a su nombre en Deudas y Gastos.
+              </p>
+            </div>
           )}
 
           {/* Marca de la tarjeta */}
