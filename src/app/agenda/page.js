@@ -90,15 +90,6 @@ function formatFechaRelativa(fechaStr) {
 }
 
 // 🟡 FIX: helper para obtener etiqueta corta del día sin perder la fecha
-function formatFechaHeader(fechaStr) {
-  const rel = formatFechaRelativa(fechaStr)
-  if (rel === 'Hoy' || rel === 'Mañana') return rel.toUpperCase()
-  // Para fechas largas tipo "miércoles, 15 de mayo" mostramos "MIÉRCOLES 15"
-  const [y, m, d] = fechaStr.split('-').map(Number)
-  const nombreDia = new Date(y, m - 1, d).toLocaleDateString('es-ES', { weekday: 'long' })
-  return `${nombreDia.toUpperCase()} ${d}`
-}
-
 export default function AgendaPage() {
   const formatCurrency = useFormatCurrency()
   const hoy = new Date()
@@ -487,10 +478,6 @@ export default function AgendaPage() {
             <div className="flex items-center justify-between px-5 py-3.5"
               style={{ borderBottom: '1px solid var(--border-glass)' }}>
               <div>
-                {/* 🟡 FIX: usamos formatFechaHeader para no perder la fecha en días no relativos */}
-                <p style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.16em', color: 'var(--text-muted)' }}>
-                  {formatFechaHeader(diaSeleccionado)}
-                </p>
                 <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                   {formatFechaRelativa(diaSeleccionado)}
                 </p>
