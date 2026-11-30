@@ -5,8 +5,11 @@ export default function manifest() {
     description: 'Control financiero familiar',
     start_url: '/',
     display: 'standalone',
-    background_color: '#FFFFFF',
-    theme_color: '#5B3FE0',
+    // Color de fondo de la app (Warm Linen), no el del logo: Android pinta con él la barra
+    // de navegación del sistema y la pantalla de carga (con violeta salía una franja morada).
+    // El color de la barra de estado lo cambia el tema activo en tiempo real (meta theme-color).
+    background_color: '#F4EFE6',
+    theme_color: '#F4EFE6',
     orientation: 'portrait',
     // Logo violeta (casa + barras). PNG para móviles que no aceptan SVG;
     // la versión "maskable" lleva margen para que Android no recorte el dibujo.

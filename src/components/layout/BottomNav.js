@@ -28,7 +28,7 @@ const MORE_SECTIONS = [
     ),
     estilo: 'icono',   // recuadro neutro con icono grande de color
     items: [
-      { href: '/sobres', label: 'Gastos Diarios', icon: Wallet, color: 'var(--accent-terra)' },
+      { href: '/sobres', label: 'Gastos Diarios', corto: 'Diario', icon: Wallet, color: 'var(--accent-terra)' },
       { href: '/tarjetas', label: 'Tarjetas', icon: CreditCard, color: 'var(--accent-blue)' },
       { href: '/deudas', label: 'Deudas', icon: CircleDollarSign, color: 'var(--accent-rose)' },
     ],
@@ -44,7 +44,7 @@ const MORE_SECTIONS = [
     estilo: 'tinte',   // recuadro teñido con el color del módulo
     items: [
       { href: '/metas', label: 'Metas', icon: Target, color: 'var(--accent-green)' },
-      { href: '/inversiones', label: 'Inversiones', icon: TrendingUp, color: 'var(--accent-violet)' },
+      { href: '/inversiones', label: 'Inversiones', corto: 'Inversión', icon: TrendingUp, color: 'var(--accent-violet)' },
       { href: '/inmuebles', label: 'Inmuebles', icon: Home, color: 'var(--accent-gold)' },
     ],
   },
@@ -59,7 +59,7 @@ const MORE_SECTIONS = [
       </svg>
     ),
     items: [
-      { href: '/presupuesto', label: 'Presupuesto', icon: PieChart },
+      { href: '/presupuesto', label: 'Presupuesto', corto: 'Presup.', icon: PieChart },
       { href: '/reportes', label: 'Reportes', icon: BarChart3 },
       { href: '/familia', label: 'Familia', icon: Users },
       { href: '/ajustes', label: 'Ajustes', icon: Settings2 },
@@ -72,7 +72,7 @@ const MORE_SECTIONS = [
 function NavTab({ href, label, icon: Icon, active }) {
   return (
     <Link href={href}
-      className="flex-1 flex flex-col items-center justify-center active:scale-90 transition-all"
+      className="flex-1 min-w-0 flex flex-col items-center justify-center active:scale-90 transition-all"
       style={{ textDecoration: 'none', height: 72, gap: 4 }}>
       <TabContenido icon={Icon} label={label} active={active} />
     </Link>
@@ -86,8 +86,9 @@ function TabContenido({ icon: Icon, label, active }) {
       <Icon size={22} strokeWidth={active ? 2.4 : 1.9}
         style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.2s' }} />
       <span style={{
-        fontSize: 12, fontWeight: active ? 700 : 500, lineHeight: 1.2,
+        fontSize: 12, fontWeight: active ? 700 : 500, lineHeight: 1.3,
         color: active ? 'var(--text-primary)' : 'var(--text-secondary)', transition: 'color 0.2s',
+        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', padding: '0 2px',
       }}>
         {label}
       </span>
@@ -111,7 +112,8 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
   
   const activeMoreItem = MORE_ITEMS.find(item => pathname === item.href)
   const MoreIcon = activeMoreItem ? activeMoreItem.icon : MoreHorizontal
-  const moreLabel = activeMoreItem ? activeMoreItem.label : 'Más'
+  // Nombre corto en la pestaña (los largos como "Presupuesto" no caben y bajaban a dos líneas)
+  const moreLabel = activeMoreItem ? (activeMoreItem.corto || activeMoreItem.label) : 'Más'
   const isMoreActive = !!activeMoreItem || showMore
 
   return (
@@ -280,7 +282,7 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
             boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--bg-card) 90%, transparent), var(--shadow-xl)',
           }}>
 
-          <div className="flex flex-1 justify-around">
+          <div className="flex flex-1 min-w-0 justify-around">
             {LEFT_TABS.map(tab => (
               <NavTab key={tab.href} {...tab} active={pathname === tab.href} />
             ))}
@@ -316,7 +318,7 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
             </div>
           </div>
 
-          <div className="flex flex-1 justify-around">
+          <div className="flex flex-1 min-w-0 justify-around">
             {RIGHT_TABS.map(tab => (
               <NavTab key={tab.href} {...tab} active={pathname === tab.href} />
             ))}
@@ -324,7 +326,7 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
             {/* Botón Más */}
             <button
               onClick={() => setShowMore(s => !s)}
-              className="flex-1 flex flex-col items-center justify-center active:scale-90 transition-all"
+              className="flex-1 min-w-0 flex flex-col items-center justify-center active:scale-90 transition-all"
               style={{ background: 'none', border: 'none', cursor: 'pointer', height: 72, gap: 4 }}>
               <TabContenido icon={MoreIcon} label={moreLabel} active={isMoreActive} />
             </button>
