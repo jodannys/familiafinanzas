@@ -113,6 +113,9 @@ function AccionBtn({ onClick, bg, color, icon: Icon, children, disabled, activo 
   )
 }
 
+/** Porcentaje en formato español con 2 decimales como máximo: 262.7999… → "262,8" */
+const formatoPct = (n) => (Number(n) || 0).toLocaleString('es-ES', { maximumFractionDigits: 2 })
+
 /** Etiqueta de campo con icono ⓘ opcional */
 function Etiqueta({ children, info, className = '' }) {
   return (
@@ -306,7 +309,8 @@ export default function DeudasPage() {
   // convertimos: tasaAnual = tasaMensual * 12
   function tasaAnualEfectiva(tasa, periodo) {
     const t = parseFloat(tasa) || 0
-    return periodo === 'mensual' ? t * 12 : t
+    // Redondeo: 21,9 × 12 daba 262,7999999… al guardar
+    return periodo === 'mensual' ? parseFloat((t * 12).toFixed(4)) : t
   }
 
   // Estimación para la vista previa del abono previo: { cuota, total } según el tipo de deuda
@@ -379,7 +383,7 @@ export default function DeudasPage() {
         tipo_deuda: d.tipo_deuda, tipo: tipoDeudor, emoji: d.emoji || '🏦', nombre: d.nombre || '', quien: d.quien || '',
         descripcion: d.descripcion || '',
         categoria: d.categoria || 'basicos', capital: d.capital?.toString() || '',
-        tasa_interes: tasaGuardada.toString(),
+        tasa_interes: String(parseFloat(Number(tasaGuardada).toFixed(4))),
         tiene_interes: tasaGuardada > 0,
         // Al editar asumimos que la tasa guardada es anual (como siempre se guardó)
         periodo_tasa: 'anual',
@@ -592,10 +596,12 @@ export default function DeudasPage() {
           <Users size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
           {[{ id: 'todos', label: 'Todos' }, ...opcionesQuien].map(o => (
             <button key={o.id} type="button" onClick={() => setFiltroQuien(o.id)}
-              className="px-3 py-1 rounded-full text-[11px] font-semibold flex-shrink-0 transition-all"
+              className="inline-flex items-center h-8 px-3 rounded-full text-[12px] font-semibold leading-none flex-shrink-0 transition-all"
               style={{
-                background: filtroQuien === o.id ? 'var(--text-primary)' : 'var(--bg-secondary)',
-                color: filtroQuien === o.id ? 'var(--bg-card)' : 'var(--text-muted)',
+                // Seleccionado con el color principal del tema (antes negro)
+                background: filtroQuien === o.id ? 'color-mix(in srgb, var(--accent-main) 14%, transparent)' : 'var(--bg-secondary)',
+                color: filtroQuien === o.id ? 'var(--accent-main)' : 'var(--text-muted)',
+                border: `1px solid ${filtroQuien === o.id ? 'color-mix(in srgb, var(--accent-main) 35%, transparent)' : 'var(--border-glass)'}`,
               }}>
               {o.label}
             </button>
@@ -956,7 +962,7 @@ export default function DeudasPage() {
                           </div>
                           {/* Importe: en PC a la derecha, en la misma línea */}
                           <div className="hidden md:flex flex-col items-end justify-center flex-shrink-0">
-                            <span className="text-2xl font-bold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
+                            <span className="text-xl font-semibold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
                               {formatCurrency(pendienteMostrado)}
                             </span>
                             <span className="text-[11px] font-medium leading-none mt-1.5" style={{ color: 'var(--text-muted)' }}>
@@ -979,7 +985,7 @@ export default function DeudasPage() {
                           <span className="text-[12px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
                             {esMeDeben ? 'Por cobrar' : 'Pendiente'}
                           </span>
-                          <span className="text-2xl font-bold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
+                          <span className="text-xl font-semibold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
                             {formatCurrency(pendienteMostrado)}
                           </span>
                         </div>
@@ -1056,7 +1062,7 @@ export default function DeudasPage() {
                                   ? { l: 'Cuota al mes', v: `${formatCurrency(cuotaMes)}/mes` }
                                   : { l: 'Cuota al mes', v: 'Sin fecha fija' },
                                 ...(d.tasa_interes > 0 ? [{
-                                  l: 'Interés al año', v: `${d.tasa_interes}%`,
+                                  l: 'Interés al año', v: `${formatoPct(d.tasa_interes)} %`,
                                   info: 'Lo que te cobran por el préstamo cada año. En el contrato suele aparecer como «TIN».',
                                 }] : []),
                                 ...(cancelarHoy != null && cancelarHoy < pendienteMostrado - 0.01 ? [{
@@ -1094,15 +1100,15 @@ export default function DeudasPage() {
                               <span className="block text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
                                 Etiquetas
                               </span>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center h-7 px-2.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide leading-none"
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                <span className="inline-flex items-center justify-center h-7 px-2.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide leading-none"
                                   style={{
                                     background: `color-mix(in srgb, ${cfg.color} 12%, transparent)`, color: cfg.color,
                                     border: `1px solid color-mix(in srgb, ${cfg.color} 22%, transparent)`,
                                   }}>
                                   {cfg.label}
                                 </span>
-                                <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold leading-none"
+                                <span className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold leading-none"
                                   style={{
                                     background: `color-mix(in srgb, ${esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)'} 10%, transparent)`,
                                     color: esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)',
@@ -1111,13 +1117,13 @@ export default function DeudasPage() {
                                   {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
                                 </span>
                                 {d.categoria && !esMeDeben && (
-                                  <span className="inline-flex items-center h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
+                                  <span className="inline-flex items-center justify-center h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
                                     style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-glass)' }}>
                                     {CATEGORIA_LABEL[d.categoria] || d.categoria}
                                   </span>
                                 )}
                                 {hayVariosMiembros && d.quien && d.quien !== 'Ambos' && (
-                                  <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
+                                  <span className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
                                     style={{
                                       background: 'color-mix(in srgb, var(--accent-blue) 10%, transparent)', color: 'var(--accent-blue)',
                                       border: '1px solid color-mix(in srgb, var(--accent-blue) 22%, transparent)',
@@ -1130,7 +1136,7 @@ export default function DeudasPage() {
 
                             {/* Más acciones */}
                             <div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                                 <AccionBtn icon={ArrowUpRight}
                                   onClick={() => abrirPago(d, movsDeuda, esMeDeben)}
                                   bg="color-mix(in srgb, var(--accent-green) 8%, transparent)" color="var(--accent-green)">
@@ -1701,9 +1707,24 @@ export default function DeudasPage() {
                     </button>
                     {formPrestamo.periodo_tasa === 'mensual' && parseFloat(formPrestamo.tasa_interes) > 0 && (
                       <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                        = {(parseFloat(formPrestamo.tasa_interes) * 12).toFixed(2)}% al año
+                        = {formatoPct(parseFloat(formPrestamo.tasa_interes) * 12)} % al año
                       </p>
                     )}
+                    {/* Aviso si el interés es muy alto: casi siempre es que se eligió "al mes" por error */}
+                    {(() => {
+                      const t = parseFloat(String(formPrestamo.tasa_interes).replace(',', '.')) || 0
+                      const anual = formPrestamo.periodo_tasa === 'mensual' ? t * 12 : t
+                      if (anual <= 60) return null
+                      return (
+                        <p className="text-[12px] font-semibold px-3 py-2 rounded-xl"
+                          style={{ background: 'color-mix(in srgb, var(--accent-terra) 10%, transparent)', color: 'var(--accent-terra)' }}>
+                          ⚠️ Eso es un {formatoPct(anual)} % al año, muy alto.
+                          {formPrestamo.periodo_tasa === 'mensual'
+                            ? ' ¿Seguro que es al mes? Casi siempre el interés del contrato es al año.'
+                            : ' Revisa que sea el interés anual del contrato.'}
+                        </p>
+                      )
+                    })()}
                   </div>
                 )}
               </div>

@@ -505,8 +505,10 @@ export default function TarjetasPage() {
               <button key={o.id} type="button" onClick={() => setFiltroQuien(o.id)}
                 className="inline-flex items-center h-8 px-3 rounded-full text-[12px] font-semibold leading-none flex-shrink-0 transition-all"
                 style={{
-                  background: filtroQuien === o.id ? 'var(--text-primary)' : 'var(--bg-secondary)',
-                  color: filtroQuien === o.id ? 'var(--bg-card)' : 'var(--text-muted)',
+                  // Seleccionado con el color principal del tema (antes negro)
+                  background: filtroQuien === o.id ? 'color-mix(in srgb, var(--accent-main) 14%, transparent)' : 'var(--bg-secondary)',
+                  color: filtroQuien === o.id ? 'var(--accent-main)' : 'var(--text-muted)',
+                  border: `1px solid ${filtroQuien === o.id ? 'color-mix(in srgb, var(--accent-main) 35%, transparent)' : 'var(--border-glass)'}`,
                 }}>
                 {o.label}
               </button>
@@ -707,7 +709,7 @@ export default function TarjetasPage() {
                         ...(limite > 0 ? [{ l: 'Límite de crédito', v: `${formatCurrency(usado)} / ${formatCurrency(limite)}` }] : []),
                         ...(t.dia_corte ? [{ l: 'Día de cierre', v: `Día ${t.dia_corte}` }] : []),
                         ...(t.dia_pago ? [{ l: 'Día de pago', v: `Día ${t.dia_pago}` }] : []),
-                        ...(modalidad ? [{ l: 'Forma de pago', v: `${modalidad.l}${t.tin_aplazado ? ` · ${t.tin_aplazado}%` : ''}` }] : []),
+                        ...(modalidad ? [{ l: 'Forma de pago', v: `${modalidad.l}${t.tin_aplazado ? ` · ${(Number(t.tin_aplazado) || 0).toLocaleString('es-ES', { maximumFractionDigits: 2 })} %` : ''}` }] : []),
                       ]
                     if (!filas.length) return null
                     return (
