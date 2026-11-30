@@ -66,7 +66,6 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
   const [showProfile, setShowProfile] = useState(false)
   const [tooltip, setTooltip] = useState(null)
   const [openTheme, setOpenTheme] = useState(false)
-  const [indicator, setIndicator] = useState({ top: 8, height: 36, visible: false })
   const [perfilNombre, setPerfilNombre] = useState('')
   const [nombreHogar, setNombreHogar] = useState('')
 
@@ -107,24 +106,6 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
       .subscribe()
     return () => supabase.removeChannel(channel)
   }, [])
-
-  useEffect(() => {
-    if (collapsed) return
-    const update = () => {
-      const activeEl = navRef.current?.querySelector('[data-active="true"]')
-      if (activeEl && navRef.current) {
-        const navRect = navRef.current.getBoundingClientRect()
-        const iconEl = activeEl.querySelector('div')
-        const iconRect = iconEl?.getBoundingClientRect() || activeEl.getBoundingClientRect()
-        setIndicator({ top: iconRect.top - navRect.top + navRef.current.scrollTop, height: iconRect.height, visible: true })
-      } else {
-        setIndicator(prev => ({ ...prev, visible: false }))
-      }
-    }
-    const t = setTimeout(update, 150)
-    window.addEventListener('resize', update)
-    return () => { clearTimeout(t); window.removeEventListener('resize', update) }
-  }, [pathname, collapsed])
 
   function applyCollapse(next) {
     document.documentElement.style.setProperty('--sidebar-w', next ? `${W_COL}px` : `${W_EXP}px`)
@@ -231,16 +212,6 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
           padding: collapsed ? '0 6px' : '0 10px',
           position: 'relative', transition: `padding ${TRANS}`,
         }}>
-          {indicator.visible && !collapsed && (
-            <div style={{
-              position: 'absolute', left: 0, width: 3,
-              top: indicator.top, height: indicator.height,
-              borderRadius: '0 4px 4px 0', background: 'var(--accent-main)',
-              transition: `top ${TRANS}, height ${TRANS}`,
-              pointerEvents: 'none', zIndex: 10,
-            }} />
-          )}
-
           {MENU_GROUPS.map((group, gIdx) => (
             <div key={gIdx} style={{ marginTop: gIdx > 0 ? 14 : 4 }}>
               <div style={{
@@ -297,6 +268,15 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
 
                     const inner = (
                       <>
+                        {/* Rayita del elemento activo, dentro del propio elemento (antes se calculaba
+                            su posición una vez y se quedaba desfasada si el menú cambiaba de altura) */}
+                        {!collapsed && active && (
+                          <span aria-hidden style={{
+                            position: 'absolute', left: -10, top: '50%', transform: 'translateY(-50%)',
+                            width: 3, height: 34, borderRadius: '0 4px 4px 0',
+                            background: 'var(--accent-main)', pointerEvents: 'none',
+                          }} />
+                        )}
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, flexShrink: 0 }}>
                           <div style={{
                             width: 34, height: 34,

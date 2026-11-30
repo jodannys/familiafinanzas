@@ -158,7 +158,7 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
               padding: '8px 20px 16px',
             }}>
               <p style={{
-                fontSize: 28, fontWeight: 800, color: 'var(--text-primary)',
+                fontSize: 22, fontWeight: 800, color: 'var(--text-primary)',
                 letterSpacing: '-0.03em', lineHeight: 1,
               }}>
                 Módulos
@@ -167,17 +167,17 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                 onClick={() => setShowMore(false)}
                 aria-label="Cerrar"
                 style={{
-                  width: 40, height: 40, borderRadius: 99, border: 'none',
+                  width: 34, height: 34, borderRadius: 99, border: 'none',
                   background: 'var(--bg-secondary)', color: 'var(--text-muted)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   cursor: 'pointer',
                 }}>
-                <X size={18} strokeWidth={2.25} />
+                <X size={16} strokeWidth={2.25} />
               </button>
             </div>
 
             {/* Secciones */}
-            <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+            <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 18 }}>
               {MORE_SECTIONS.map(section => {
                 // 1. Filtramos los items de esta sección según el país
                 const filteredItems = section.items.filter(
@@ -191,10 +191,10 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                 return (
                   <div key={section.title}>
                     {/* Título de sección */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, paddingLeft: 2 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10, paddingLeft: 2 }}>
                       <span style={{ color: 'var(--text-primary)', display: 'flex' }}>{section.emoji}</span>
                       <p style={{
-                        fontSize: 13, fontWeight: 800, letterSpacing: '0.06em', lineHeight: 1,
+                        fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', lineHeight: 1,
                         textTransform: 'uppercase', color: 'var(--text-primary)',
                       }}>
                         {section.title}
@@ -211,13 +211,13 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                               className="active:scale-95"
                               style={{
                                 display: 'flex', alignItems: 'center', gap: 12,
-                                height: 54, padding: '0 16px', borderRadius: 18, textDecoration: 'none',
+                                height: 46, padding: '0 14px', borderRadius: 16, textDecoration: 'none',
                                 background: 'var(--bg-secondary)',
                                 border: `1.5px solid ${active ? 'color-mix(in srgb, var(--accent-main) 45%, transparent)' : 'transparent'}`,
                                 transition: 'all 0.15s',
                               }}>
-                              <Icon size={22} strokeWidth={1.75} style={{ color: active ? 'var(--accent-main)' : 'var(--text-primary)', flexShrink: 0 }} />
-                              <span style={{ fontSize: 15, fontWeight: active ? 700 : 500, color: 'var(--text-primary)', lineHeight: 1.2 }}>
+                              <Icon size={19} strokeWidth={1.75} style={{ color: active ? 'var(--accent-main)' : 'var(--text-primary)', flexShrink: 0 }} />
+                              <span style={{ fontSize: 13, fontWeight: active ? 700 : 500, color: 'var(--text-primary)', lineHeight: 1.2 }}>
                                 {label}
                               </span>
                             </Link>
@@ -235,7 +235,7 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                               className="active:scale-95"
                               style={{
                                 display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                                gap: 10, minHeight: 112, padding: '16px 8px', borderRadius: 20, textDecoration: 'none',
+                                gap: 8, minHeight: 88, padding: '12px 6px', borderRadius: 18, textDecoration: 'none',
                                 background: teñido
                                   ? `color-mix(in srgb, ${color} 20%, var(--bg-card))`
                                   : 'var(--bg-secondary)',
@@ -244,9 +244,9 @@ export default function BottomNav({ onFABClick, paisUsuario = 'ES', tieneFamilia
                                   : teñido ? `color-mix(in srgb, ${color} 22%, transparent)` : 'transparent'}`,
                                 transition: 'all 0.15s',
                               }}>
-                              <Icon size={38} strokeWidth={1.5} style={{ color }} />
+                              <Icon size={28} strokeWidth={1.6} style={{ color }} />
                               <span style={{
-                                fontSize: 15, fontWeight: active ? 700 : 500, color: 'var(--text-primary)',
+                                fontSize: 13, fontWeight: active ? 700 : 500, color: 'var(--text-primary)',
                                 textAlign: 'center', lineHeight: 1.2,
                               }}>
                                 {label}
