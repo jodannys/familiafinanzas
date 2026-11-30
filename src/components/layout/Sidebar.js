@@ -10,6 +10,7 @@ import {
 import { supabase, signOut, getMisPermisos } from '@/lib/supabase'
 import { proximaLetra } from '@/lib/utils'
 import ConfirmLogoutModal from '@/components/ui/ConfirmLogoutModal'
+import AppLogo from '@/components/ui/AppLogo'
 import { useTheme, getThemeColors, THEMES } from '@/lib/themes'
 import ProfilePanel from '@/components/ui/ProfilePanel'
 import UserAvatar from '@/components/ui/UserAvatar'
@@ -163,15 +164,7 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
                 alignItems: 'center',
                 justifyContent: 'center',
               }}>
-                <img
-                  src="/icon.svg"
-                  alt="Logo"
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain',
-                  }}
-                />
+                <AppLogo size={36} />
               </div>
 
               <p style={{

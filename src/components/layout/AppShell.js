@@ -20,6 +20,7 @@ import { useTheme, getThemeColors } from '@/lib/themes'
 import ProfilePanel from '@/components/ui/ProfilePanel'
 import PageTransition from '@/components/ui/PageTransition'
 import ConfirmLogoutModal from '@/components/ui/ConfirmLogoutModal'
+import AppLogo from '@/components/ui/AppLogo'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import UserAvatar from '@/components/ui/UserAvatar'
 
@@ -836,11 +837,7 @@ export default function AppShell({ children }) {
           <div className="flex items-center justify-between px-5 py-4"
             style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}>
             <div className="flex items-center gap-2">
-              <img
-                src="/icon.svg"
-                alt="Logo"
-                className="w-10 h-10 object-contain"
-              />
+              <AppLogo size={40} />
               <span className="font-script text-[25px]" style={{
                 color: 'var(--text-primary)',
                 maxWidth: '55vw',

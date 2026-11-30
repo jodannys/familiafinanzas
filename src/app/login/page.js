@@ -2,6 +2,7 @@
 import { Suspense } from 'react'
 import { Loader2, Eye, EyeOff, ArrowLeft, Mail, CheckCircle, Lock, UserCircle2 } from 'lucide-react'
 import { useAuthFlow, validarContrasena } from '@/hooks/useAuthFlow'
+import AppLogo from '@/components/ui/AppLogo'
 
 function GoogleIcon() {
   return (
@@ -100,7 +101,7 @@ function LoginContent() {
           {/* Header */}
           <div className="flex flex-col lg:flex-row items-center lg:items-center gap-3 lg:gap-4 mb-6 lg:mb-6 text-center lg:text-left">
             <div className="w-20 h-20 lg:w-14 lg:h-14 flex-shrink-0 flex items-center justify-center">
-              <img src="/icon.svg" alt="Logo" className="w-full h-full object-contain" />
+              <AppLogo size="100%" />
             </div>
             <div>
               <h1 className="font-script text-[38px] lg:text-[36px] leading-none mb-1" style={{ color: 'var(--text-primary)' }}>
