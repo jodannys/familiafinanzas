@@ -63,7 +63,8 @@ html, body {
   background: var(--bg-primary) !important;
   background-repeat: repeat !important;
   background-size: var(--bg-pattern-size, 360px) !important;
-  background-attachment: fixed !important;
+  /* Sin background-attachment: fixed — en móviles obliga a repintar toda la
+     pantalla al desplazarse (tirones y destellos en blanco). */
 
   color: var(--text-primary);
   font-family: var(--font-inter), system-ui, sans-serif;
@@ -142,10 +143,9 @@ h1, h2, h3 {
   border-radius: var(--radius-xl);
   padding: 24px;
   box-shadow: var(--shadow-md);
-  /* Efecto cristal compatible con los temas */
-  backdrop-filter: blur(var(--glass-blur, 8px));
-  -webkit-backdrop-filter: blur(var(--glass-blur, 8px));
-  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1);
+  /* Sin backdrop-filter: el fondo de las tarjetas es opaco en todos los temas (no se
+     notaba) y con muchas tarjetas el móvil pintaba a trozos al desplazarse. */
+  transition: background 0.3s ease, box-shadow 0.4s ease, transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1);
 }
 
 .glass-card:hover {
