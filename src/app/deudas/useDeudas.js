@@ -165,6 +165,22 @@ export function resumenLetras(deuda, movs = []) {
     cuota: plan.cuotaRestante,
   }
 }
+
+/**
+ * Préstamo con intereses (cuota fija): lo que costaría cancelarlo hoy, sin los intereses futuros.
+ * "Lo que debo" incluye los intereses de las cuotas que faltan; el banco no los cobra si cancelas antes.
+ * @returns {number|null} null si la deuda no tiene intereses
+ */
+export function capitalVivo(d, movs = []) {
+  const tasa = d?.tasa_interes || d?.tasa || 0
+  if (!esFrances(d) || !(tasa > 0) || !d.plazo_meses || !d.capital) return null
+  const r = tasa / 100 / 12
+  const cuota = parseFloat(d.cuota) || calcularCuotaFrances(d.capital, tasa, d.plazo_meses)
+  const k = Math.min(d.plazo_meses, resumenLetras(d, movs)?.pagadas || 0)
+  const f = Math.pow(1 + r, k)
+  const vivo = d.capital * f - cuota * (f - 1) / r
+  return Math.max(0, parseFloat(Math.min(vivo, parseFloat(d.pendiente) || 0).toFixed(2)))
+}
 // ─── Estadísticas derivadas ───────────────────────────────────────────────────
 
 /** 'YYYY-MM-DD' del último día de un mes (mes0 = 0-11). */
@@ -250,13 +266,26 @@ export function calcularEstadisticas(deudas, movimientos, ref) {
   }, 0)
   const cuotasMes = pagadoMes + pendienteMes
 
-  const vencenProximo = activas.filter(d => {
+  // Solo lo que TÚ tienes que pagar (los cobros van aparte)
+  const vencenProximo = deboActivas.filter(d => {
     const dias = diasHastaPago(d, movimientos[d.id])
     return dias !== null && dias <= 7
   }).length
 
+  // Cobros del mes (deudas "Me deben"): cobrado + lo que falta por cobrar
+  const cobradoMes = deudas.filter(d => d.tipo === 'medeben').reduce((s, d) => s + (movimientos[d.id] || [])
+    .filter(m => m.tipo === 'pago' && m.mes === mes && m.año === año)
+    .reduce((t, m) => t + (parseFloat(m.monto) || 0), 0), 0)
+  const porCobrarMes = meDebenActivas
+    .filter(d => tieneLetraEnMes(d, año, mes - 1) && !letraCubierta(d, movimientos[d.id], mes, año))
+    .reduce((s, d) => {
+      const c = cuotaVigente(d, movimientos[d.id])
+      return s + Math.min(c, d.pendiente || c)
+    }, 0)
+
   return {
     activas, deboActivas, meDebenActivas, totalDebo, totalMeDeben,
+    cobradoMes, porCobrarMes,
     cuotasMes, pagadoMes, pendienteMes, letrasPendientes: letrasPendientes.length,
     vencenProximo, mes, año, esMesActual,
     esFuturo: año * 12 + mes > now.getFullYear() * 12 + now.getMonth() + 1,
@@ -347,9 +376,6 @@ export function useDeudas() {
 
   async function guardarDeuda({ editandoId, tipoSeleccionado, formTarjeta, formPrestamo, formCuota }) {
     if (saving) return false
-    const now = new Date()
-    const mes = now.getMonth() + 1
-    const año = now.getFullYear()
     setSaving(true)
     let payload = {}
 
@@ -405,8 +431,6 @@ export function useDeudas() {
         descripcion: f.descripcion || null,
         categoria: f.categoria, capital, monto: total, pendiente: total,
         sistema_amortizacion: 'frances',
-        tae: f.tiene_interes && f.tae !== '' && f.tae != null ? (parseFloat(f.tae) || null) : null,
-        comision_apertura: parseFloat(f.comision_apertura) || null,
         tasa, tasa_interes: tasa, plazo_meses: meses, cuota,
         fecha_primer_pago: f.fecha_primer_pago || null, dia_pago: parseInt(f.dia_pago) || null,
         color: f.color, estado: 'activa', pagadas: 0,
@@ -419,36 +443,6 @@ export function useDeudas() {
         setError('El monto de la cuota es obligatorio.')
         setSaving(false)
         return false
-      }
-      if (f.deuda_origen_id && !editandoId) {
-        const deudaOrigen = deudas.find(d => d.id === f.deuda_origen_id)
-        if (deudaOrigen) {
-          const nuevoPendiente = Math.max(0, (deudaOrigen.pendiente || 0) - monto)
-          const nuevosPagados = (deudaOrigen.pagadas || 0) + 1
-          const nuevoEstado = nuevoPendiente <= 0 ? 'pagada' : 'activa'
-          const { data: dmData, error: dmErr } = await supabase.rpc('registrar_deuda_movimiento', {
-            p_deuda_id: f.deuda_origen_id, p_tipo: 'pago',
-            p_descripcion: f.nombre || `Cuota ${deudaOrigen.nombre}`,
-            p_monto: monto, p_fecha: fechaHoy(), p_mes: mes, p_año: año,
-          })
-          if (dmErr) { setError(dmErr.message); setSaving(false); return false }
-          const tipoMov = deudaOrigen.tipo === 'medeben' ? 'ingreso' : 'egreso'
-          await supabase.from('movimientos').insert([{
-            tipo: tipoMov, categoria: 'deuda',
-            descripcion: f.nombre || `Pago letra: ${deudaOrigen.nombre}`,
-            monto, fecha: fechaHoy(), quien: deudaOrigen.quien || 'Ambos',
-            deuda_id: f.deuda_origen_id,
-            // 🔴 FIX: la RPC puede devolver objeto o array; normalizamos siempre
-            deuda_movimiento_id: (Array.isArray(dmData) ? dmData[0]?.id : dmData?.id) || null,
-          }])
-          await supabase.from('deudas').update({
-            pendiente: nuevoPendiente, pagadas: nuevosPagados, estado: nuevoEstado
-          }).eq('id', f.deuda_origen_id)
-          setDeudas(prev => prev.map(d => d.id === f.deuda_origen_id
-            ? { ...d, pendiente: nuevoPendiente, pagadas: nuevosPagados, estado: nuevoEstado } : d))
-        }
-        setSaving(false)
-        return 'cerrar'
       }
       const numCuotas = parseInt(f.num_cuotas) > 0 ? parseInt(f.num_cuotas) : null
       const totalCuotas = numCuotas ? parseFloat((monto * numCuotas).toFixed(2)) : monto
@@ -564,7 +558,7 @@ export function useDeudas() {
       tipo: tipoMov, categoria: 'deuda',
       descripcion: deuda.tipo === 'medeben'
         ? `Cobro deuda: ${deuda.nombre}`
-        : `Pago letra: ${deuda.nombre}`,
+        : `Pago cuota: ${deuda.nombre}`,
       monto, fecha: hoy, quien: deuda.quien || 'Ambos',
       deuda_id: deuda.id,
       deuda_movimiento_id: dmId,
@@ -663,7 +657,7 @@ export function useDeudas() {
           tipo: tipoMov, categoria: 'deuda',
           descripcion: deuda.tipo === 'medeben'
             ? `Cobro deuda: ${deuda.nombre}`
-            : `Pago letra: ${deuda.nombre}`,
+            : `Pago cuota: ${deuda.nombre}`,
           monto, fecha: formMov.fecha, quien: deuda.quien || 'Ambos',
           deuda_id: deuda.id,
           // 🔴 FIX: usamos movId normalizado
@@ -708,13 +702,20 @@ export function useDeudas() {
     const deuda = deudas.find(d => d.id === editandoMov.deuda_id)
     if (!deuda) { setSaving(false); return false }
 
-    const { error } = await supabase.from('deuda_movimientos').update({
-      descripcion: formMov.descripcion,
-      monto: montoNuevo,
-      fecha: formMov.fecha,
-    }).eq('id', editandoMov.id)
+    const cambios = { descripcion: formMov.descripcion, monto: montoNuevo, fecha: formMov.fecha }
+    // Si cambias la fecha de un pago, pasa a contar en el mes de la fecha nueva
+    // (antes seguía contando en el mes antiguo). Los abonos previos no se mueven.
+    if (editandoMov.tipo === 'pago' && editandoMov.mes && !esAbonoPrevio(editandoMov)
+      && formMov.fecha && formMov.fecha !== editandoMov.fecha) {
+      const otros = (movimientos[deuda.id] || []).filter(m => m.id !== editandoMov.id)
+      const t = mesQueCubrePago(deuda, otros, formMov.fecha)
+      cambios.mes = t.mes
+      cambios.año = t.año
+    }
+    const { error } = await supabase.from('deuda_movimientos').update(cambios).eq('id', editandoMov.id)
+    if (error) { setError(error.message); setSaving(false); return false }
 
-    if (!error) {
+    {
       const { data: todosMovs } = await supabase
         .from('deuda_movimientos')
         .select('tipo, monto')
@@ -744,6 +745,7 @@ export function useDeudas() {
       await cargar()
     }
 
+    toast('Movimiento actualizado', 'success')
     setSaving(false)
     return true
   }

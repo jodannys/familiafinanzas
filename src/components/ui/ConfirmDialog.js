@@ -1,19 +1,21 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Trash2 } from 'lucide-react'
+import { Trash2, Check } from 'lucide-react'
 
 /**
  * Modal de confirmación con estilo propio — reemplaza window.confirm().
  * Uso: const { confirmProps, showConfirm } = useConfirm()
  *      showConfirm('¿Eliminar esto?', () => handleDelete(id))
+ *      showConfirm('¿Pagar 50 €?', pagar, { labelConfirm: 'Sí, pagar', variant: 'ok' })
  *      <ConfirmDialog {...confirmProps} />
  */
 export function useConfirm() {
   const [state, setState] = useState({ open: false, message: '', onConfirm: null })
 
-  function showConfirm(message, onConfirm) {
-    setState({ open: true, message, onConfirm })
+  /** opts: { labelConfirm, variant: 'danger' | 'ok' } */
+  function showConfirm(message, onConfirm, opts = {}) {
+    setState({ open: true, message, onConfirm, ...opts })
   }
 
   function handleConfirm() {
@@ -26,12 +28,16 @@ export function useConfirm() {
   }
 
   return {
-    confirmProps: { open: state.open, message: state.message, onConfirm: handleConfirm, onCancel: handleCancel },
+    confirmProps: {
+      open: state.open, message: state.message, onConfirm: handleConfirm, onCancel: handleCancel,
+      ...(state.labelConfirm ? { labelConfirm: state.labelConfirm } : {}),
+      ...(state.variant ? { variant: state.variant } : {}),
+    },
     showConfirm,
   }
 }
 
-export default function ConfirmDialog({ open, message, onConfirm, onCancel, labelConfirm = 'Eliminar', labelCancel = 'Cancelar' }) {
+export default function ConfirmDialog({ open, message, onConfirm, onCancel, labelConfirm = 'Eliminar', labelCancel = 'Cancelar', variant = 'danger' }) {
   const [visible, setVisible] = useState(false)
   const [closing, setClosing] = useState(false)
 
@@ -54,6 +60,8 @@ export default function ConfirmDialog({ open, message, onConfirm, onCancel, labe
   }, [visible, onCancel])
 
   if (!visible) return null
+  const acento = variant === 'ok' ? 'var(--accent-green)' : 'var(--accent-rose)'
+  const Icono = variant === 'ok' ? Check : Trash2
 
   return createPortal(
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
@@ -80,9 +88,9 @@ export default function ConfirmDialog({ open, message, onConfirm, onCancel, labe
         <div className="flex justify-center mb-4">
           <div style={{
             width: 48, height: 48, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
+            background: `color-mix(in srgb, ${acento} 12%, transparent)`,
           }}>
-            <Trash2 size={22} style={{ color: 'var(--accent-rose)' }} />
+            <Icono size={22} style={{ color: acento }} />
           </div>
         </div>
 
@@ -110,7 +118,7 @@ export default function ConfirmDialog({ open, message, onConfirm, onCancel, labe
             onClick={onConfirm}
             style={{
               flex: 1, padding: '11px 0', borderRadius: 12, border: 'none',
-              background: 'var(--accent-rose)', color: 'var(--text-on-dark)',
+              background: acento, color: 'var(--text-on-dark)',
               fontSize: 13, fontWeight: 700, cursor: 'pointer',
             }}
           >

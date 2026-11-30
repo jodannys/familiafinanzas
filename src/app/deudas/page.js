@@ -1,26 +1,25 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import AppShell from '@/components/layout/AppShell'
 import { Card, ProgressBar } from '@/components/ui/Card'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog, { useConfirm } from '@/components/ui/ConfirmDialog'
-import CustomSelect from '@/components/ui/CustomSelect'
 import {
-  Plus, Loader2, Trash2, CreditCard, Landmark,
-  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle,
-  ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users
+  Plus, Loader2, Trash2, CreditCard, Landmark, HandCoins,
+  ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Pencil, MessageCircle, MoreHorizontal,
+  ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users, List
 } from 'lucide-react'
-import { fechaHoy, diasHastaPago, proximaLetra, letraCubierta } from '@/lib/utils'
+import InfoTip from '@/components/ui/InfoTip'
+import { fechaHoy, proximaLetra, letraCubierta, cuotaVigente, tieneLetraEnMes, fechaLetraEnMes, planLetras, esDeudaLibre, rangoLetras } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas } from './useDeudas'
+import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas, capitalVivo } from './useDeudas'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import HistorialDeudas from './HistorialDeudas'
-import { useMemo } from 'react'
 
 function SortableItem({ id, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
@@ -40,7 +39,7 @@ function urgenciaColor(dias) {
     return {
       bg: 'color-mix(in srgb, var(--accent-rose)  14%, transparent)',
       text: 'var(--accent-rose)',
-      label: `Letra vencida hace ${n} ${n === 1 ? 'día' : 'días'}`,
+      label: `Pago atrasado ${n} ${n === 1 ? 'día' : 'días'}`,
     }
   }
   if (dias === 0) return {
@@ -62,28 +61,105 @@ function urgenciaColor(dias) {
   return {
     bg: 'color-mix(in srgb, var(--accent-green) 10%, transparent)',
     text: 'var(--accent-green)',
-    label: `${dias} ${d} para pago`,
+    label: `Faltan ${dias} ${d}`,
   }
 }
 
+// Etiquetas de cada tipo (las deudas antiguas de "Financiación" y "Cuota" se siguen mostrando)
 const TIPO_CONFIG = {
-  tarjeta: { label: 'Tarjeta', icon: CreditCard, color: 'var(--accent-violet)', desc: 'Compras con tarjeta de crédito' },
-  financiacion: { label: 'Financiación', icon: ShoppingBag, color: 'var(--accent-blue)', desc: 'Compra a plazos: coche, Klarna…' },
-  prestamo: { label: 'Préstamo', icon: Landmark, color: 'var(--accent-rose)', desc: 'Dinero que prestaste o te prestaron' },
-  cuota: { label: 'Cuota', icon: Calendar, color: 'var(--accent-terra)', desc: 'Pago fijo mensual' },
+  tarjeta: { label: 'Tarjeta', icon: CreditCard, color: 'var(--accent-violet)' },
+  financiacion: { label: 'A plazos', icon: ShoppingBag, color: 'var(--accent-blue)' },
+  prestamo: { label: 'Préstamo', icon: Landmark, color: 'var(--accent-rose)' },
+  cuota: { label: 'Pago fijo', icon: Calendar, color: 'var(--accent-terra)' },
 }
+// Lo que se elige al crear una deuda nueva: solo 3 opciones
+const OPCIONES_NUEVA = [
+  { key: 'tarjeta', label: 'Compra con tarjeta', desc: 'La pagas en cuotas con la tarjeta de crédito', icon: CreditCard, color: 'var(--accent-violet)' },
+  { key: 'debo', label: 'Préstamo o compra a plazos', desc: 'Banco, coche, Klarna, un amigo que te prestó…', icon: Landmark, color: 'var(--accent-rose)' },
+  { key: 'medeben', label: 'Le presté dinero a alguien', desc: 'Dinero que te tienen que devolver', icon: HandCoins, color: 'var(--accent-green)' },
+]
 const esTipoPrestamo = (t) => t === 'prestamo' || t === 'financiacion'
 const CATEGORIA_LABEL = { basicos: 'Básicos', deseo: 'Estilo de vida' }
 
-function IconBtn({ onClick, title, bg, color, children }) {
+/** Botón de acción con icono y texto (antes solo icono, no se entendía) */
+function AccionBtn({ onClick, bg, color, icon: Icon, children, disabled, activo }) {
   return (
-    <button
+    <button type="button" disabled={disabled}
       onClick={e => { e.stopPropagation(); onClick() }}
-      title={title}
-      className="flex items-center justify-center rounded-xl transition-all active:scale-90"
-      style={{ background: bg, color, width: 34, height: 34, flexShrink: 0 }}>
+      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-40"
+      style={{ background: bg, color, outline: activo ? `1.5px solid ${color}` : 'none' }}>
+      {Icon && <Icon size={13} strokeWidth={2.5} />}
       {children}
     </button>
+  )
+}
+
+/** Etiqueta de campo con icono ⓘ opcional */
+function Etiqueta({ children, info, className = '' }) {
+  return (
+    <label className={`ff-label flex items-center gap-0.5 ${className}`}>
+      <span>{children}</span>
+      {info && <InfoTip size={11}>{info}</InfoTip>}
+    </label>
+  )
+}
+
+/** Sección plegable "Más opciones" para lo que casi nadie necesita */
+function MasOpciones({ children }) {
+  const [abierto, setAbierto] = useState(false)
+  return (
+    <div className="rounded-2xl" style={{ border: '1px solid var(--border-glass)' }}>
+      <button type="button" onClick={() => setAbierto(a => !a)}
+        className="w-full flex items-center justify-between px-3 py-2.5 text-[12px] font-semibold"
+        style={{ color: 'var(--text-secondary)', background: 'none', border: 'none', cursor: 'pointer' }}>
+        Más opciones (nota, WhatsApp, color…)
+        {abierto ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+      {abierto && <div className="px-3 pb-3 space-y-4">{children}</div>}
+    </div>
+  )
+}
+
+/**
+ * "¿Ya habías pagado algo?": se piden las cuotas pagadas y la app calcula el importe.
+ * Si el importe fue otro, se puede escribir. Sin cuotas fijas, solo se pide el importe.
+ */
+function YaPagado({ form, setForm, cuota, total, conCuotas, formatCurrency }) {
+  const n = parseInt(form.cuotas_previas) || 0
+  const [otroImporte, setOtroImporte] = useState(!!form.abono_previo)
+  const calculado = conCuotas && n > 0 ? cuota * n : 0
+  const abono = parseFloat(String(form.abono_previo || '').replace(',', '.')) || calculado
+  return (
+    <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
+      <p className="text-[12px] font-semibold flex items-center" style={{ color: 'var(--text-secondary)' }}>
+        ¿Ya habías pagado algo antes de usar la app?
+        <InfoTip>Se descuenta de lo que debes, pero no cuenta como gasto de este mes (ese dinero ya salió antes).</InfoTip>
+      </p>
+      {conCuotas && (
+        <div>
+          <Etiqueta>¿Cuántas cuotas ya pagaste?</Etiqueta>
+          <input className="ff-input" type="number" min="0" placeholder="0"
+            value={form.cuotas_previas || ''} onChange={e => setForm(p => ({ ...p, cuotas_previas: e.target.value }))} />
+        </div>
+      )}
+      {(!conCuotas || otroImporte) ? (
+        <div>
+          <Etiqueta>{conCuotas ? 'Importe que pagaste en total' : '¿Cuánto pagaste ya?'}</Etiqueta>
+          <input className="ff-input" type="number" step="0.01" min="0" placeholder={calculado ? calculado.toFixed(2) : '0.00'}
+            value={form.abono_previo || ''} onChange={e => setForm(p => ({ ...p, abono_previo: e.target.value }))} />
+        </div>
+      ) : n > 0 && (
+        <button type="button" onClick={() => setOtroImporte(true)}
+          className="text-[11px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+          ¿Pagaste otro importe? Escríbelo
+        </button>
+      )}
+      {abono > 0 && total > 0 && (
+        <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+          Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b> · te quedará <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(Math.max(0, total - abono))}</b>
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -112,14 +188,14 @@ function ColorPicker({ value, onChange, colors }) {
 function TipoDeudorToggle({ value, onChange }) {
   return (
     <div>
-      <label className="ff-label mb-2 block">Dirección de la deuda</label>
+      <label className="ff-label mb-2 block">¿Quién debe a quién?</label>
       <div className="grid grid-cols-2 gap-2">
         {[
-          { v: 'debo', l: '💸 Yo debo', desc: 'Debo dinero a alguien' },
-          { v: 'medeben', l: '🤝 Me deben', desc: 'Alguien me debe a mí' },
+          { v: 'debo', l: '💸 Yo debo', desc: 'Yo tengo que pagar' },
+          { v: 'medeben', l: '🤝 Me deben', desc: 'Me tienen que pagar a mí' },
         ].map(c => (
           <button type="button" key={c.v} onClick={() => onChange(c.v)}
-            className="py-2.5 px-3 rounded-xl text-[10px] font-semibold uppercase transition-all text-left"
+            className="py-2.5 px-3 rounded-xl text-[11px] font-semibold uppercase transition-all text-left"
             style={{
               background: value === c.v
                 ? (c.v === 'debo'
@@ -136,7 +212,7 @@ function TipoDeudorToggle({ value, onChange }) {
                 : 'var(--border-glass)'}`,
             }}>
             <div>{c.l}</div>
-            <div className="text-[8px] normal-case font-normal mt-0.5 opacity-70">{c.desc}</div>
+            <div className="text-[10px] normal-case font-normal mt-0.5 opacity-70">{c.desc}</div>
           </button>
         ))}
       </div>
@@ -154,8 +230,8 @@ export default function DeudasPage() {
   const defaultColor = () => themeColors[0] || 'var(--accent-green)'
 
   const makeFormTarjeta = () => ({ tipo_deuda: 'tarjeta', tipo: 'debo', emoji: '💳', nombre: '', descripcion: '', categoria: 'deseo', tarjeta_id: '', limite: '', monto_compra: '', num_cuotas: '', fecha_operacion: fechaHoy(), dia_pago: '', dia_corte: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
-  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', tae: '', comision_apertura: '', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
-  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', deuda_origen_id: '', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
+  const makeFormPrestamo = () => ({ tipo_deuda: 'prestamo', tipo: 'debo', emoji: '🏦', nombre: '', descripcion: '', categoria: 'basicos', capital: '', tasa_interes: '', tiene_interes: false, periodo_tasa: 'anual', cuota_contrato: '', plazo_meses: '', plazo_libre: false, fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
+  const makeFormCuota = () => ({ tipo_deuda: 'cuota', tipo: 'debo', emoji: '📅', nombre: '', descripcion: '', categoria: 'deseo', monto: '', num_cuotas: '', fecha_primer_pago: '', dia_pago: '', color: defaultColor(), telefono: '', abono_previo: '', cuotas_previas: '', quien: '' })
 
   const {
     deudas, movimientos, misTarjetas,
@@ -168,6 +244,7 @@ export default function DeudasPage() {
   const [expandido, setExpandido] = useState(null)
   const [tablaVisible, setTablaVisible] = useState(null)
   const [cardActiva, setCardActiva] = useState(null)
+  const [menuDeuda, setMenuDeuda] = useState(null) // menú "Más" abierto
 
   const [modalDeuda, setModalDeuda] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -231,20 +308,23 @@ export default function DeudasPage() {
     return { cuota: letra, total: n ? letra * n : letra }
   }
 
-  function PreviewAbono({ tipo, form }) {
+  /** Bloque "¿Ya habías pagado algo?" para el formulario de cada tipo */
+  function bloqueYaPagado(tipo, form, setForm) {
     const { cuota, total } = estimarDeudaForm(tipo)
-    const n = parseInt(form.cuotas_previas) || 0
-    const abono = parseFloat(String(form.abono_previo || '').replace(',', '.')) || (n > 0 ? cuota * n : 0)
-    if (!(abono > 0) || !(total > 0)) {
-      return <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>Se descuenta de lo que debes, pero no se resta de tus ingresos de este mes.</p>
-    }
-    const resto = Math.max(0, total - abono)
-    return (
-      <p className="text-[10px] px-1" style={{ color: 'var(--text-secondary)' }}>
-        Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b>{n > 0 ? ` (${n} cuota${n > 1 ? 's' : ''})` : ''} · quedará pendiente <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(resto)}</b>
-        <span className="block" style={{ color: 'var(--text-muted)' }}>No se resta de tus ingresos de este mes.</span>
-      </p>
-    )
+    const conCuotas = tipo === 'tarjeta' || (esTipoPrestamo(tipo) ? !formPrestamo.plazo_libre : !!parseInt(formCuota.num_cuotas))
+    return <YaPagado form={form} setForm={setForm} cuota={cuota} total={total} conCuotas={conCuotas} formatCurrency={formatCurrency} />
+  }
+
+  // Las 3 opciones al crear: tarjeta · lo que yo debo · lo que me deben
+  const opcionActual = tipoSeleccionado === 'tarjeta' ? 'tarjeta'
+    : esTipoPrestamo(tipoSeleccionado) ? (formPrestamo.tipo === 'medeben' ? 'medeben' : 'debo') : null
+  function elegirOpcion(key) {
+    if (key === 'tarjeta') { setTipoSeleccionado('tarjeta'); return }
+    setTipoSeleccionado('prestamo')
+    setFormPrestamo(p => ({
+      ...p, tipo: key,
+      emoji: ['🏦', '🤝'].includes(p.emoji) ? (key === 'medeben' ? '🤝' : '🏦') : p.emoji,
+    }))
   }
 
   function abrirNueva() {
@@ -285,7 +365,6 @@ export default function DeudasPage() {
         tiene_interes: tasaGuardada > 0,
         // Al editar asumimos que la tasa guardada es anual (como siempre se guardó)
         periodo_tasa: 'anual',
-        tae: d.tae?.toString() || '', comision_apertura: d.comision_apertura?.toString() || '',
         cuota_contrato: cuotaContrato,
         plazo_meses: d.plazo_meses?.toString() || '', plazo_libre: !d.plazo_meses,
         fecha_primer_pago: d.fecha_primer_pago || '', dia_pago: d.dia_pago?.toString() || '',
@@ -336,8 +415,15 @@ export default function DeudasPage() {
     }
   }
 
-  async function handleMarcarPagada(deuda) {
-    await marcarPagada(deuda)
+  // Antes de pagar se confirma el importe (antes se registraba sin preguntar)
+  function handleMarcarPagada(deuda) {
+    const movsD = movimientos[deuda.id] || []
+    const monto = Math.min(cuotaVigente(deuda, movsD) || deuda.pendiente || 0, deuda.pendiente || Infinity)
+    const cobro = deuda.tipo === 'medeben'
+    showConfirm(
+      `¿${cobro ? 'Te pagaron' : 'Pagaste'} ${formatCurrency(monto)} de «${deuda.nombre}» este mes? Si fue otro importe, usa «${cobro ? '+ Cobro' : '+ Pago'}».`,
+      () => marcarPagada(deuda),
+      { labelConfirm: cobro ? 'Sí, cobrado' : 'Sí, pagado', variant: 'ok' })
   }
 
   async function handleAddMov(e) {
@@ -370,29 +456,20 @@ export default function DeudasPage() {
 
   // Filtro por responsable (las deudas sin responsable cuentan como "Ambos")
   const deudasFiltradas = filtroQuien === 'todos' ? deudas : deudas.filter(d => (d.quien || 'Ambos') === filtroQuien)
-  // Los totales siguen al mes elegido en el calendario
+  // Los totales de arriba son SIEMPRE los de hoy (antes cambiaban al mover el calendario y confundían)
   const {
-    activas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes, letrasPendientes,
-    vencenProximo, esMesActual, esFuturo,
-  } = calcularEstadisticas(deudasFiltradas, movimientos, { mes: calView.month + 1, año: calView.year })
+    activas, totalDebo, totalMeDeben, cuotasMes, pagadoMes, pendienteMes,
+    cobradoMes, porCobrarMes, vencenProximo,
+  } = calcularEstadisticas(deudasFiltradas, movimientos)
   const numSaldadas = deudasFiltradas.length - activas.length
+  // Resumen del mes que estás mirando en el calendario
+  const calStats = calcularEstadisticas(deudasFiltradas, movimientos, { mes: calView.month + 1, año: calView.year })
+  const calEsMesActual = calStats.esMesActual
 
   // ─── CALENDARIO ───────────────────────────────────────────────────────────
 
   const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
   const DIAS_SEMANA = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
-
-  function calcPrimerPago(d, dia) {
-    const fb = d.fecha_primer_pago
-      ? new Date(d.fecha_primer_pago + 'T12:00:00')
-      : new Date(d.created_at)
-    let primerMes = fb.getMonth()
-    let primerAño = fb.getFullYear()
-    if (fb.getDate() > dia) {
-      if (primerMes === 11) { primerMes = 0; primerAño++ } else { primerMes++ }
-    }
-    return { primerMes, primerAño }
-  }
 
   function prevMes() {
     setCalView(p => p.month === 0 ? { month: 11, year: p.year - 1 } : { month: p.month - 1, year: p.year })
@@ -408,49 +485,39 @@ export default function DeudasPage() {
   const daysInMonth = new Date(calView.year, calView.month + 1, 0).getDate()
   const calCells = [...Array(startPad).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)]
 
+  // Pagos del mes en el calendario: mismas reglas que la tarjeta de la deuda, Inicio y Agenda
+  // (antes tenía su propio cálculo y a veces se contradecían)
   const deudaByDay = {}
+  const idxCal = calView.year * 12 + calView.month
   activas.forEach(d => {
-    const dia = parseInt(d.dia_pago)
-    if (!dia || dia < 1 || dia > 31) return
-
-    if (d.tipo_deuda === 'tarjeta') {
-      const cargos = (movimientos[d.id] || []).filter(m => m.tipo === 'cargo')
-      if (cargos.length > 0) {
-        const periodoFin = new Date(calView.year, calView.month, dia)
-        const prevM = calView.month === 0 ? 11 : calView.month - 1
-        const prevY = calView.month === 0 ? calView.year - 1 : calView.year
-        const periodoInicio = new Date(prevY, prevM, dia + 1)
-        const tieneCargos = cargos.some(m => {
-          if (!m.fecha) return false
-          const [fy, fm, fd] = m.fecha.slice(0, 10).split('-').map(Number)
-          const f = new Date(fy, fm - 1, fd)
-          return f >= periodoInicio && f <= periodoFin
-        })
-        if (!tieneCargos) return
-      } else if (d.plazo_meses) {
-        const { primerMes, primerAño } = calcPrimerPago(d, dia)
-        const offset = (calView.year - primerAño) * 12 + (calView.month - primerMes)
-        if (offset < 0 || offset >= d.plazo_meses) return
-      }
+    const movsD = movimientos[d.id] || []
+    let tiene
+    if (esDeudaLibre(d)) {
+      // Sin plazo fijo: solo si tiene día de pago, y desde que existe la deuda
+      tiene = !!parseInt(d.dia_pago) && idxCal >= rangoLetras(d).start
+    } else {
+      tiene = tieneLetraEnMes(d, calView.year, calView.month)
     }
+    if (!tiene) return
+    // El día 29/30/31 se pasa al último día en los meses más cortos (antes desaparecía)
+    const fecha = fechaLetraEnMes(d, calView.year, calView.month)
+    if (!fecha) return
+    const dia = fecha.getDate()
+
+    const pagosMes = movsD.filter(m => m.tipo === 'pago' && m.mes === calView.month + 1 && m.año === calView.year)
+    const pagada = esDeudaLibre(d) ? pagosMes.length > 0 : letraCubierta(d, movsD, calView.month + 1, calView.year)
+    // Importe: lo pagado si ya está pagada; si no, la cuota actual (recalculada si pagaste de más)
+    const plan = planLetras(d, movsD)
+    const pagadoK = plan.pagos[idxCal] ?? plan.abono[idxCal]
+    const cuota = cuotaVigente(d, movsD)
+    const importe = pagada && pagadoK != null
+      ? pagadoK
+      : Math.min(cuota || d.pendiente || 0, d.pendiente || cuota || 0)
 
     if (!deudaByDay[dia]) deudaByDay[dia] = []
-
-    let pagada = false
-    if (d.tipo_deuda === 'tarjeta' && !((movimientos[d.id] || []).filter(m => m.tipo === 'cargo').length > 0)) {
-      const { primerMes, primerAño } = calcPrimerPago(d, dia)
-      const offset = (calView.year - primerAño) * 12 + (calView.month - primerMes)
-      pagada = offset < (d.pagadas || 0)
-    } else {
-      pagada = (movimientos[d.id] || []).some(m => {
-        if (m.tipo !== 'pago') return false
-        if (m.mes && m.año) return m.mes === calView.month + 1 && m.año === calView.year
-        if (m.fecha) { const f = new Date(m.fecha); return f.getMonth() === calView.month && f.getFullYear() === calView.year }
-        return false
-      })
-    }
-    deudaByDay[dia].push({ ...d, pagada })
+    deudaByDay[dia].push({ ...d, pagada, importe })
   })
+  const numPagosCal = Object.values(deudaByDay).reduce((n, l) => n + l.length, 0)
 
   const esHoy = (day) => day === hoyDiaActual && calView.month === (mes - 1) && calView.year === año
 
@@ -469,7 +536,7 @@ export default function DeudasPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-6 animate-enter">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-widest font-semibold mb-0.5" style={{ color: 'var(--text-muted)' }}>Módulo</p>
+          <p className="text-[11px] uppercase tracking-widest font-semibold mb-0.5" style={{ color: 'var(--text-muted)' }}>Módulo</p>
           <h1 className="text-xl tracking-tight" style={{ color: 'var(--text-primary)' }}>Mis Deudas</h1>
         </div>
         <button onClick={abrirNueva} className="ff-btn-primary flex items-center gap-2 flex-shrink-0">
@@ -506,58 +573,44 @@ export default function DeudasPage() {
         </div>
       )}
 
-      {/* Mes de los totales: lo controla el calendario de abajo */}
-      {!esMesActual && (
-        <div className="flex items-center justify-between mb-2 px-1">
-          <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Totales de <b style={{ color: 'var(--text-secondary)' }}>{MESES[calView.month]} {calView.year}</b>
-            {' · '}{esFuturo ? 'estimación si pagas lo programado' : 'saldo al cierre del mes'}
-          </p>
-          <button type="button"
-            onClick={() => { const n = new Date(); setCalView({ month: n.getMonth(), year: n.getFullYear() }); setSelectedDay(null) }}
-            className="text-[10px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer' }}>
-            Volver a hoy
-          </button>
-        </div>
-      )}
+      {/* Totales de HOY (no cambian al mover el calendario) */}
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="glass-card p-3 animate-enter">
-          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo</p>
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo<InfoTip size={11}>Todo lo que te queda por pagar. En préstamos con intereses incluye los intereses de las cuotas que faltan.</InfoTip></p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-rose)' }}>{formatCurrency(totalDebo)}</p>
         </div>
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.05s' }}>
-          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>🤝 Me deben</p>
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>🤝 Me deben<InfoTip size={11}>Lo que otras personas todavía te tienen que devolver.</InfoTip></p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(totalMeDeben)}</p>
+          {(porCobrarMes > 0 || cobradoMes > 0) && (
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              {porCobrarMes > 0
+                ? <>Este mes por cobrar <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>{formatCurrency(porCobrarMes)}</span></>
+                : <>Este mes cobrado {formatCurrency(cobradoMes)} ✓</>}
+            </p>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 mb-6">
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.1s' }}>
-          <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
-            Letras {esMesActual ? 'este mes' : 'del mes'}
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
+            A pagar este mes
+            <InfoTip size={11}>La suma de las cuotas de este mes: lo que ya pagaste más lo que te falta.</InfoTip>
           </p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-terra)' }}>{formatCurrency(cuotasMes)}</p>
           {cuotasMes > 0 && (
-            <p className="text-[9px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {pendienteMes > 0
-                ? <>{esFuturo ? 'Por pagar' : 'Falta'} <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{formatCurrency(pendienteMes)}</span>{pagadoMes > 0 ? <> · pagado {formatCurrency(pagadoMes)}</> : null}</>
+                ? <>Falta <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{formatCurrency(pendienteMes)}</span>{pagadoMes > 0 ? <> · pagado {formatCurrency(pagadoMes)}</> : null}</>
                 : <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>✓ Todo pagado</span>}
             </p>
           )}
         </div>
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.15s' }}>
-          {esMesActual ? (<>
-            <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Vencen pronto</p>
-            <p className="text-sm font-semibold" style={{ color: vencenProximo > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
-              {vencenProximo > 0 ? `${vencenProximo} deuda${vencenProximo > 1 ? 's' : ''}` : 'Al día ✓'}
-            </p>
-          </>) : (<>
-            <p className="text-[9px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
-              {esFuturo ? 'Letras por pagar' : 'Letras sin pagar'}
-            </p>
-            <p className="text-sm font-semibold" style={{ color: letrasPendientes > 0 ? (esFuturo ? 'var(--accent-terra)' : 'var(--accent-rose)') : 'var(--accent-green)' }}>
-              {letrasPendientes > 0 ? `${letrasPendientes} letra${letrasPendientes > 1 ? 's' : ''}` : '✓ Ninguna'}
-            </p>
-          </>)}
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Pagos en 7 días<InfoTip size={11}>Cuántas deudas tienen un pago en los próximos 7 días (o ya atrasado).</InfoTip></p>
+          <p className="text-sm font-semibold" style={{ color: vencenProximo > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
+            {vencenProximo > 0 ? `${vencenProximo} deuda${vencenProximo > 1 ? 's' : ''}` : 'Al día ✓'}
+          </p>
         </div>
       </div>
 
@@ -588,9 +641,19 @@ export default function DeudasPage() {
             </button>
             <div className="text-center">
               <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{MESES[calView.month]} {calView.year}</p>
-              <p className="text-[9px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {Object.keys(deudaByDay).length} pago{Object.keys(deudaByDay).length !== 1 ? 's' : ''} este mes
+              <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                {numPagosCal} pago{numPagosCal !== 1 ? 's' : ''}
+                {calStats.pendienteMes > 0
+                  ? <> · {calStats.esFuturo ? 'a pagar' : 'falta'} <span style={{ color: 'var(--accent-rose)', fontWeight: 600 }}>{formatCurrency(calStats.pendienteMes)}</span></>
+                  : calStats.cuotasMes > 0 ? <> · <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>todo pagado ✓</span></> : null}
               </p>
+              {!calEsMesActual && (
+                <button type="button"
+                  onClick={() => { const n = new Date(); setCalView({ month: n.getMonth(), year: n.getFullYear() }); setSelectedDay(null) }}
+                  className="text-[11px] font-semibold mt-0.5" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer' }}>
+                  Volver a hoy
+                </button>
+              )}
             </div>
             <button onClick={nextMes} className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
               style={{ background: 'var(--bg-secondary)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
@@ -600,7 +663,7 @@ export default function DeudasPage() {
 
           <div className="grid grid-cols-7 mb-1">
             {DIAS_SEMANA.map(d => (
-              <p key={d} className="text-center text-[9px] font-semibold py-0.5" style={{ color: 'var(--text-muted)' }}>{d}</p>
+              <p key={d} className="text-center text-[11px] font-semibold py-0.5" style={{ color: 'var(--text-muted)' }}>{d}</p>
             ))}
           </div>
 
@@ -611,7 +674,7 @@ export default function DeudasPage() {
               const isSelected = selectedDay === day
               const isToday = esHoy(day)
               const esMesActual = calView.month === (mes - 1) && calView.year === año
-              const isPast = esMesActual && day < hoyDiaActual
+              const isPast = (esMesActual && day < hoyDiaActual) || idxCal < año * 12 + (mes - 1)
 
               return (
                 <button key={day}
@@ -661,7 +724,7 @@ export default function DeudasPage() {
 
           {selectedDay && deudaByDay[selectedDay] && (
             <div className="mt-4 pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-glass)' }}>
-              <p className="text-[9px] uppercase font-semibold tracking-wider" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-[11px] uppercase font-semibold tracking-wider" style={{ color: 'var(--text-muted)' }}>
                 Pagos del día {selectedDay}
               </p>
               {deudaByDay[selectedDay].map(d => (
@@ -669,12 +732,12 @@ export default function DeudasPage() {
                   <span className="text-base">{d.emoji}</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{d.nombre}</p>
-                    <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {d.tipo === 'medeben' ? 'Me deben cobrar' : 'Debo pagar'}
                     </p>
                   </div>
                   <p className="text-xs font-semibold tabular-nums" style={{ color: d.color || 'var(--accent-rose)' }}>
-                    {formatCurrency(d.cuota || d.pendiente || 0)}
+                    {formatCurrency(d.importe)}
                   </p>
                   {d.pagada
                     ? <Check size={13} strokeWidth={2.5} style={{ color: 'var(--accent-green)', flexShrink: 0 }} />
@@ -689,19 +752,19 @@ export default function DeudasPage() {
           <div className="flex items-center gap-3 mt-3 pt-2 border-t flex-wrap" style={{ borderColor: 'var(--border-glass)' }}>
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full" style={{ background: 'var(--accent-green)' }} />
-              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Pagado</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Pagado</span>
             </div>
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full" style={{ background: 'var(--accent-rose)' }} />
-              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Pendiente</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Pendiente</span>
             </div>
             <div className="flex items-center gap-1">
-              <span className="text-[9px] font-bold" style={{ color: 'var(--accent-rose)' }}>!</span>
-              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Vencido</span>
+              <span className="text-[11px] font-bold" style={{ color: 'var(--accent-rose)' }}>!</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Vencido</span>
             </div>
             <div className="flex items-center gap-1 ml-auto">
               <div className="w-4 h-4 rounded-md" style={{ background: 'color-mix(in srgb, var(--accent-blue) 10%, transparent)' }} />
-              <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Hoy</span>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Hoy</span>
             </div>
           </div>
         </div>
@@ -765,7 +828,7 @@ export default function DeudasPage() {
                   : (dias <= 7)
                     ? { bg: urgencia.bg, color: urgencia.text, label: `${urgencia.label} · ${fechaProx}` }
                     : prox.enVentana
-                      ? { bg: 'color-mix(in srgb, var(--accent-terra) 10%, transparent)', color: 'var(--accent-terra)', label: `Extracto listo · paga antes del ${fechaProx}` }
+                      ? { bg: 'color-mix(in srgb, var(--accent-terra) 10%, transparent)', color: 'var(--accent-terra)', label: `Ya puedes pagar · antes del ${fechaProx}` }
                       : pagadaEsteMesLetra(d, movsDeuda)
                         ? { bg: 'color-mix(in srgb, var(--accent-green) 10%, transparent)', color: 'var(--accent-green)', label: `✓ ${d.tipo === 'medeben' ? 'Cobrada' : 'Pagada'} este mes · próxima ${fechaProx}` }
                         : { bg: 'var(--bg-secondary)', color: 'var(--text-muted)', label: `Próximo ${d.tipo === 'medeben' ? 'cobro' : 'pago'} ${fechaProx}` }
@@ -786,17 +849,20 @@ export default function DeudasPage() {
                     ? parseFloat((d.capital + (d.capital * (d.tasa_interes / 100 / 12) * d.plazo_meses)).toFixed(2))
                     : montoOriginal
 
-                // pagado se calcula sobre el capital original (lo que refleja d.pendiente en BD)
-                const capitalPagado = Math.max(0, montoOriginal - (d.pendiente || 0))
                 const cuotasPagadas = resumen ? resumen.pagadas : (d.pagadas || 0)
                 const totalCuotas = d.plazo_meses || 1
-                // Lo pagado en dinero (antes salía "0 % pagado" con 80 € pagados)
-                const pagado = (frances || totalConInteres === montoOriginal)
-                  ? capitalPagado
-                  : parseFloat(((cuotasPagadas / totalCuotas) * totalConInteres).toFixed(2))
+                // Lo que queda por pagar. En préstamos antiguos (interés simple) d.pendiente no lleva
+                // los intereses: se suman solo los de las cuotas que faltan (antes se sumaban todos).
+                const interesExtra = Math.max(0, totalConInteres - montoOriginal)
+                const pendienteMostrado = parseFloat(((d.pendiente || 0)
+                  + interesExtra * Math.max(0, 1 - cuotasPagadas / totalCuotas)).toFixed(2))
+                // Pagado y % salen del mismo número (antes eran dos cálculos distintos)
+                const pagado = Math.max(0, parseFloat((totalConInteres - pendienteMostrado).toFixed(2)))
                 const pct = totalConInteres > 0 ? Math.min(100, Math.round((pagado / totalConInteres) * 100)) : 0
                 const cuotaMes = resumen ? resumen.cuota : d.cuota
                 const tieneProgreso = totalConInteres > 0
+                // Préstamo con intereses: cancelarlo hoy cuesta menos (no pagas los intereses futuros)
+                const cancelarHoy = esMeDeben ? null : capitalVivo(d, movsDeuda)
 
 
 
@@ -834,14 +900,14 @@ export default function DeudasPage() {
                             </p>
                             {montoOriginal > 0 && (
                               <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                                   {esMeDeben ? 'Prestado' : 'Total'}: <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>{formatCurrency(totalConInteres)}</span>
                                 </span>
                                 {pagado > 0 && (
                                   <>
                                     <span style={{ color: 'var(--border-glass)' }}>·</span>
-                                    <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                                      {esMeDeben ? 'Cobrado' : 'Pagado'}: <span className="font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(capitalPagado)}</span>
+                                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                      {esMeDeben ? 'Cobrado' : 'Pagado'}: <span className="font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(pagado)}</span>
                                     </span>
                                   </>
                                 )}
@@ -849,11 +915,11 @@ export default function DeudasPage() {
                             )}
                             {/* Badges: tipo · dirección · categoría · responsable */}
                             <div className="flex items-center gap-1 flex-wrap mt-1">
-                              <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded-full"
+                              <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full"
                                 style={{ background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`, color: cfg.color }}>
                                 {cfg.label}
                               </span>
-                              <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
                                 style={{
                                   background: esMeDeben
                                     ? 'color-mix(in srgb, var(--accent-green) 12%, transparent)'
@@ -863,13 +929,13 @@ export default function DeudasPage() {
                                 {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
                               </span>
                               {d.categoria && !esMeDeben && (
-                                <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
                                   style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
                                   {CATEGORIA_LABEL[d.categoria] || d.categoria}
                                 </span>
                               )}
                               {hayVariosMiembros && d.quien && d.quien !== 'Ambos' && (
-                                <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
                                   style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
                                   👤 {d.quien}
                                 </span>
@@ -877,7 +943,7 @@ export default function DeudasPage() {
                             </div>
                             {/* Estado de la letra: un solo indicador */}
                             {estadoLetra && d.estado !== 'pagada' && (
-                              <span className="inline-block text-[9px] font-semibold px-2 py-0.5 rounded-full mt-1"
+                              <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-1"
                                 style={{ background: estadoLetra.bg, color: estadoLetra.color }}>
                                 {estadoLetra.label}
                               </span>
@@ -888,17 +954,13 @@ export default function DeudasPage() {
                           <div className="text-right flex-shrink-0">
                             <p className="text-base font-semibold tabular-nums"
                               style={{ color: d.color || cfg.color, letterSpacing: '-0.02em' }}>
-                              {formatCurrency(
-                                totalConInteres > montoOriginal
-                                  ? (d.pendiente || 0) + (totalConInteres - montoOriginal)
-                                  : (d.pendiente || 0)
-                              )}
+                              {formatCurrency(pendienteMostrado)}
                             </p>
-                            <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                               {esMeDeben ? 'por cobrar' : 'pendiente'}
                             </p>
                             {cuotaMes > 0 && (
-                              <p className="text-[9px] font-semibold mt-0.5 tabular-nums"
+                              <p className="text-[11px] font-semibold mt-0.5 tabular-nums"
                                 style={{ color: 'var(--text-muted)' }}>
                                 {formatCurrency(cuotaMes)}/mes
                               </p>
@@ -925,15 +987,11 @@ export default function DeudasPage() {
                           <div className="mb-1.5">
                             <ProgressBar value={pagado} max={totalConInteres} color={d.color || cfg.color} />
                             <div className="flex justify-between mt-1">
-                              <span className="text-[8px]" style={{ color: 'var(--text-muted)' }}>
+                              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                                 {pct}% {esMeDeben ? 'cobrado' : 'pagado'}
                               </span>
-                              <span className="text-[8px]" style={{ color: 'var(--text-muted)' }}>
-                                {formatCurrency(
-                                  totalConInteres > montoOriginal
-                                    ? (d.pendiente || 0) + (totalConInteres - montoOriginal)
-                                    : (d.pendiente || 0)
-                                )} {esMeDeben ? 'por cobrar' : 'restante'}
+                              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                {formatCurrency(pendienteMostrado)} {esMeDeben ? 'por cobrar' : 'restante'}
                               </span>
                             </div>
                           </div>
@@ -942,25 +1000,32 @@ export default function DeudasPage() {
                         {/* ── CUOTAS / DÍA PAGO ── */}
                         <div className="flex items-center gap-2 flex-wrap mt-1">
                           {d.plazo_meses && (
-                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                               {cuotasPagadas}/{d.plazo_meses} cuotas
                             </span>
                           )}
-                          {(d.tasa_interes > 0 || d.tae > 0) && (
-                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                              {d.tasa_interes > 0 ? `TIN ${d.tasa_interes}%` : ''}{d.tasa_interes > 0 && d.tae > 0 ? ' · ' : ''}{d.tae > 0 ? `TAE ${d.tae}%` : ''}
+                          {d.tasa_interes > 0 && (
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              Interés {d.tasa_interes}% al año
+                              <InfoTip size={10}>Lo que te cobran por el préstamo cada año. En el contrato suele aparecer como «TIN».</InfoTip>
+                            </span>
+                          )}
+                          {cancelarHoy != null && cancelarHoy < pendienteMostrado - 0.01 && (
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              Para cancelarlo hoy ≈ <b style={{ color: 'var(--text-secondary)' }}>{formatCurrency(cancelarHoy)}</b>
+                              <InfoTip size={10}>Si lo pagas todo de una vez hoy, no pagas los intereses de los meses que faltan. Es una estimación: el importe exacto te lo da el banco.</InfoTip>
                             </span>
                           )}
                           {!d.plazo_meses && esTipoPrestamo(d.tipo_deuda) && (
-                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>Pago flexible</span>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Sin fecha fija</span>
                           )}
                           {d.dia_pago && !prox?.fecha && (
-                            <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                               {esMeDeben ? 'Cobro' : 'Pago'} día {d.dia_pago}
                             </span>
                           )}
                           {d.estado === 'pagada' && (
-                            <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full"
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
                               style={{
                                 background: 'color-mix(in srgb, var(--accent-green) 10%, transparent)',
                                 color: 'var(--accent-green)',
@@ -970,113 +1035,107 @@ export default function DeudasPage() {
                           )}
                         </div>
 
-                        {/* ── BOTONES DE ACCIÓN ── */}
-                        <div className={`transition-all duration-200 overflow-hidden ${isActiva ? 'max-h-24 opacity-100 mt-3 pt-3 border-t' : 'max-h-0 opacity-0'}`}
+                        {/* ── BOTONES DE ACCIÓN (con texto) ── */}
+                        <div className={`transition-all duration-200 overflow-hidden ${isActiva ? 'max-h-60 opacity-100 mt-3 pt-3 border-t' : 'max-h-0 opacity-0'}`}
                           style={{ borderColor: 'var(--border-glass)' }}>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {((esCuota || (esTipoPrestamo(d.tipo_deuda) && d.cuota > 0) || (d.tipo_deuda === 'tarjeta' && d.cuota > 0)) || (esMeDeben && (d.pendiente || 0) > 0)) && d.estado !== 'pagada' && (
-                              <button
-                                onClick={e => { e.stopPropagation(); handleMarcarPagada(d) }}
-                                disabled={saving || pagadaEsteMes}
-                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-semibold uppercase transition-all active:scale-95 disabled:opacity-40"
-                                style={{
-                                  background: pagadaEsteMes
-                                    ? 'color-mix(in srgb, var(--accent-green) 8%, transparent)'
-                                    : 'color-mix(in srgb, var(--accent-green) 12%, transparent)',
-                                  color: 'var(--accent-green)',
-                                }}>
-                                <Check size={11} strokeWidth={3} />
-                                {pagadaEsteMes ? (esMeDeben ? 'Cobrada' : 'Pagada') : (esMeDeben ? 'Cobrar' : 'Pagar')}
-                              </button>
+                              <AccionBtn icon={Check} disabled={saving || pagadaEsteMes}
+                                onClick={() => handleMarcarPagada(d)}
+                                bg="color-mix(in srgb, var(--accent-green) 14%, transparent)" color="var(--accent-green)">
+                                {pagadaEsteMes
+                                  ? (esMeDeben ? 'Cobrado este mes' : 'Pagado este mes')
+                                  : (esMeDeben ? 'Cobrar este mes' : 'Pagar este mes')}
+                              </AccionBtn>
                             )}
-                            <IconBtn
+                            <AccionBtn icon={ArrowUpRight}
+                              onClick={() => {
+                                setModalMov(d.id)
+                                setFormMov({ tipo: 'pago', descripcion: esMeDeben ? `Cobro ${d.nombre}` : `Pago ${d.nombre}`, monto: String(Math.min(cuotaVigente(d, movsDeuda) || d.pendiente || 0, d.pendiente || Infinity) || ''), fecha: fechaHoy() })
+                              }}
+                              bg="color-mix(in srgb, var(--accent-green) 8%, transparent)" color="var(--accent-green)">
+                              {esMeDeben ? '+ Cobro' : '+ Pago'}
+                            </AccionBtn>
+                            <AccionBtn icon={ArrowDownRight}
                               onClick={() => {
                                 setModalMov(d.id)
                                 setFormMov({ tipo: 'cargo', descripcion: '', monto: '', fecha: fechaHoy() })
                               }}
-                              title={esMeDeben ? 'Prestar más dinero' : 'Registrar cargo'}
-                              bg={esMeDeben
-                                ? 'color-mix(in srgb, var(--accent-blue) 10%, transparent)'
-                                : 'color-mix(in srgb, var(--accent-rose) 10%, transparent)'}
+                              bg={esMeDeben ? 'color-mix(in srgb, var(--accent-blue) 10%, transparent)' : 'color-mix(in srgb, var(--accent-rose) 10%, transparent)'}
                               color={esMeDeben ? 'var(--accent-blue)' : 'var(--accent-rose)'}>
-                              <ArrowDownRight size={13} strokeWidth={2.5} />
-                            </IconBtn>
-                            <IconBtn
-                              onClick={() => {
-                                setModalMov(d.id)
-                                setFormMov({ tipo: 'pago', descripcion: esMeDeben ? `Cobro ${d.nombre}` : `Pago ${d.nombre}`, monto: d.cuota || d.pendiente || '', fecha: fechaHoy() })
-                              }}
-                              title={esMeDeben ? 'Registrar cobro' : 'Registrar pago'}
-                              bg="color-mix(in srgb, var(--accent-green) 10%, transparent)"
-                              color="var(--accent-green)">
-                              <ArrowUpRight size={13} strokeWidth={2.5} />
-                            </IconBtn>
-                            <IconBtn
+                              {esMeDeben ? 'Presté más' : 'Añadir deuda'}
+                            </AccionBtn>
+                            <AccionBtn icon={List} activo={isExp}
                               onClick={() => {
                                 const nuevoExp = isExp ? null : d.id
                                 setExpandido(nuevoExp)
                                 if (nuevoExp) setTablaVisible(null)
                               }}
-                              title={isExp ? 'Ocultar historial' : 'Ver historial'}
-                              bg={isExp ? 'color-mix(in srgb, var(--accent-blue) 15%, transparent)' : 'var(--bg-secondary)'}
-                              color={isExp ? 'var(--accent-blue)' : 'var(--text-muted)'}>
-                              {isExp ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                            </IconBtn>
-                            <IconBtn
-                              onClick={() => {
-                                const nuevaTabla = isTabla ? null : d.id
-                                setTablaVisible(nuevaTabla)
-                                if (nuevaTabla) setExpandido(null)
-                              }}
-                              title={d.plazo_meses ? 'Tabla de amortización' : 'Historial detallado'}
-                              bg={isTabla ? 'color-mix(in srgb, var(--accent-violet) 15%, transparent)' : 'var(--bg-secondary)'}
-                              color={isTabla ? 'var(--accent-violet)' : 'var(--text-muted)'}>
-                              <Table2 size={12} />
-                            </IconBtn>
-                            {d.telefono && (
-                              <IconBtn
+                              bg="var(--bg-secondary)" color={isExp ? 'var(--accent-blue)' : 'var(--text-secondary)'}>
+                              Movimientos
+                            </AccionBtn>
+                            {d.plazo_meses > 0 && (
+                              <AccionBtn icon={Table2} activo={isTabla}
                                 onClick={() => {
-                                  const phone = d.telefono.replace(/\D/g, '')
-                                  const monto = formatCurrency(d.cuota || d.pendiente || 0)
-                                  const msg = `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
-                                  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
+                                  const nuevaTabla = isTabla ? null : d.id
+                                  setTablaVisible(nuevaTabla)
+                                  if (nuevaTabla) setExpandido(null)
                                 }}
-                                title="Notificar por WhatsApp"
-                                bg="color-mix(in srgb, var(--accent-green) 12%, transparent)"
-                                color="var(--accent-green)">
-                                <MessageCircle size={12} />
-                              </IconBtn>
+                                bg="var(--bg-secondary)" color={isTabla ? 'var(--accent-violet)' : 'var(--text-secondary)'}>
+                                Cuotas mes a mes
+                              </AccionBtn>
                             )}
-                            <IconBtn onClick={() => abrirEdicion(d)} title="Editar"
-                              bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)"
-                              color="var(--accent-blue)">
-                              <Pencil size={12} />
-                            </IconBtn>
-                            <IconBtn onClick={() => handleDeleteDeuda(d.id)} title="Eliminar"
-                              bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)"
-                              color="var(--accent-rose)">
-                              <Trash2 size={12} />
-                            </IconBtn>
+                            <AccionBtn icon={MoreHorizontal} activo={menuDeuda === d.id}
+                              onClick={() => setMenuDeuda(menuDeuda === d.id ? null : d.id)}
+                              bg="var(--bg-secondary)" color="var(--text-secondary)">
+                              Más
+                            </AccionBtn>
                           </div>
+                          {menuDeuda === d.id && (
+                            <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                              {d.telefono && (
+                                <AccionBtn icon={MessageCircle}
+                                  onClick={() => {
+                                    const phone = d.telefono.replace(/\D/g, '')
+                                    const monto = formatCurrency(Math.min(cuotaMes || d.pendiente || 0, d.pendiente || Infinity))
+                                    const msg = esMeDeben
+                                      ? `Hola! 👋 Te recuerdo el pago de *${d.nombre}* por *${monto}*. ¡Gracias! 🙏`
+                                      : `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
+                                    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
+                                  }}
+                                  bg="color-mix(in srgb, var(--accent-green) 10%, transparent)" color="var(--accent-green)">
+                                  {esMeDeben ? 'Recordar por WhatsApp' : 'Avisar por WhatsApp'}
+                                </AccionBtn>
+                              )}
+                              <AccionBtn icon={Pencil} onClick={() => { setMenuDeuda(null); abrirEdicion(d) }}
+                                bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)" color="var(--accent-blue)">
+                                Editar
+                              </AccionBtn>
+                              <AccionBtn icon={Trash2} onClick={() => { setMenuDeuda(null); handleDeleteDeuda(d.id) }}
+                                bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)" color="var(--accent-rose)">
+                                Eliminar
+                              </AccionBtn>
+                            </div>
+                          )}
                         </div>
 
                         {/* ── HISTORIAL ── */}
                         {isExp && (
                           <div className="mt-3 pt-3 border-t" style={{ borderColor: 'var(--border-glass)' }}
                             onClick={e => e.stopPropagation()}>
-                            <p className="text-[9px] uppercase font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
-                              Historial de movimientos
+                            <p className="text-[11px] uppercase font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
+                              Movimientos
                             </p>
                             {montoOriginal > 0 && (
                               <div className="flex items-center gap-2 py-1.5 px-2 rounded-lg mb-1"
                                 style={{ background: 'var(--bg-secondary)' }}>
                                 <div className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0"
                                   style={{ background: 'color-mix(in srgb, var(--text-muted) 12%, transparent)' }}>
-                                  <span className="text-[10px]">{d.emoji}</span>
+                                  <span className="text-[11px]">{d.emoji}</span>
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>Deuda registrada</p>
-                                  <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                                     {d.fecha_primer_pago
                                       ? new Date(d.fecha_primer_pago + 'T12:00:00').toLocaleDateString('es-ES')
                                       : new Date(d.created_at).toLocaleDateString('es-ES')}
@@ -1088,7 +1147,7 @@ export default function DeudasPage() {
                               </div>
                             )}
                             {movsOrdenados.length === 0 ? (
-                              <p className="text-[10px] italic text-center py-2" style={{ color: 'var(--text-muted)' }}>Sin movimientos registrados</p>
+                              <p className="text-[11px] italic text-center py-2" style={{ color: 'var(--text-muted)' }}>Todavía no hay pagos</p>
                             ) : movsOrdenados.map(m => (
                               <div key={m.id}
                                 className="flex items-center gap-2 py-1.5 px-2 rounded-lg transition-colors"
@@ -1106,7 +1165,7 @@ export default function DeudasPage() {
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{m.descripcion}</p>
-                                  <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                                     {m.fecha ? new Date(m.fecha + 'T12:00:00').toLocaleDateString('es-ES') : '—'}
                                   </p>
                                 </div>
@@ -1122,18 +1181,18 @@ export default function DeudasPage() {
                                       setFormMov({ tipo: m.tipo, descripcion: m.descripcion, monto: m.monto?.toString() || '', fecha: m.fecha })
                                     }}
                                     className="p-1 rounded-lg transition-opacity"
-                                    style={{ color: 'var(--accent-blue)', opacity: 0.3 }}
+                                    style={{ color: 'var(--accent-blue)', opacity: 0.7 }}
                                     onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.3'}
+                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.7'}
                                     title="Editar movimiento">
                                     <Pencil size={11} />
                                   </button>
                                   <button
                                     onClick={e => { e.stopPropagation(); handleDeleteMov(m) }}
                                     className="p-1 rounded-lg transition-opacity"
-                                    style={{ color: 'var(--accent-rose)', opacity: 0.3 }}
+                                    style={{ color: 'var(--accent-rose)', opacity: 0.7 }}
                                     onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.3'}
+                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.7'}
                                     title="Borrar y revertir">
                                     <Trash2 size={11} />
                                   </button>
@@ -1143,14 +1202,10 @@ export default function DeudasPage() {
                             {montoOriginal > 0 && (
                               <div className="flex justify-between items-center mt-2 pt-2 border-t px-2"
                                 style={{ borderColor: 'var(--border-glass)' }}>
-                                <span className="text-[9px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>Saldo pendiente</span>
+                                <span className="text-[11px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{esMeDeben ? 'Te queda por cobrar' : 'Te queda por pagar'}</span>
                                 <span className="text-xs font-semibold tabular-nums"
                                   style={{ color: d.pendiente > 0 ? (d.color || cfg.color) : 'var(--accent-green)' }}>
-                                  {formatCurrency(
-                                    totalConInteres > montoOriginal
-                                      ? (d.pendiente || 0) + (totalConInteres - montoOriginal)
-                                      : (d.pendiente || 0)
-                                  )}
+                                  {formatCurrency(pendienteMostrado)}
                                 </span>
                               </div>
                             )}
@@ -1161,12 +1216,12 @@ export default function DeudasPage() {
                         {isTabla && (
                           <div className="mt-3 pt-3 border-t" style={{ borderColor: 'var(--border-glass)' }}
                             onClick={e => e.stopPropagation()}>
-                            <p className="text-[9px] uppercase font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
-                              {d.plazo_meses ? 'Tabla de amortización' : 'Historial detallado'} · {d.nombre}
+                            <p className="text-[11px] uppercase font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>
+                              {d.plazo_meses ? 'Cuotas mes a mes' : 'Movimientos'} · {d.nombre}
                             </p>
                             <div className="overflow-x-auto -mx-2">
                               {tablaAmort.length > 0 && (
-                                <table className="w-full text-[9px]" style={{ minWidth: tieneInteres ? 380 : 280 }}>
+                                <table className="w-full text-[11px]" style={{ minWidth: tieneInteres ? 380 : 280 }}>
                                   <thead>
                                     <tr style={{ color: 'var(--text-muted)' }}>
                                       <th className="px-2 py-1 text-left font-semibold uppercase">#</th>
@@ -1174,11 +1229,11 @@ export default function DeudasPage() {
                                       <th className="px-2 py-1 text-right font-semibold uppercase">Cuota</th>
                                       {tieneInteres && (
                                         <>
-                                          <th className="px-2 py-1 text-right font-semibold uppercase">Capital</th>
-                                          <th className="px-2 py-1 text-right font-semibold uppercase">Interés</th>
+                                          <th className="px-2 py-1 text-right font-semibold uppercase whitespace-nowrap">Baja la deuda<InfoTip size={10}>La parte de la cuota que de verdad reduce lo que te prestaron.</InfoTip></th>
+                                          <th className="px-2 py-1 text-right font-semibold uppercase whitespace-nowrap">Intereses<InfoTip size={10}>La parte de la cuota que se queda el banco como cobro por prestarte.</InfoTip></th>
                                         </>
                                       )}
-                                      <th className="px-2 py-1 text-right font-semibold uppercase">Saldo</th>
+                                      <th className="px-2 py-1 text-right font-semibold uppercase whitespace-nowrap">Te queda<InfoTip size={10}>Lo que quedará por pagar después de esa cuota.</InfoTip></th>
                                       <th className="px-2 py-1 text-center font-semibold uppercase">Estado</th>
                                     </tr>
                                   </thead>
@@ -1200,7 +1255,7 @@ export default function DeudasPage() {
                                           <td className="px-2 py-1.5 font-semibold" style={{ color: esActual ? 'var(--accent-violet)' : 'var(--text-secondary)' }}>
                                             {row.fechaLabel}
                                             {esActual && (
-                                              <span className="ml-1 text-[8px] px-1 rounded"
+                                              <span className="ml-1 text-[10px] px-1 rounded"
                                                 style={{ background: 'color-mix(in srgb, var(--accent-violet) 20%, transparent)', color: 'var(--accent-violet)' }}>
                                                 hoy
                                               </span>
@@ -1236,7 +1291,7 @@ export default function DeudasPage() {
                                   </tbody>
                                   <tfoot>
                                     <tr style={{ borderTop: '1px solid var(--border-glass)' }}>
-                                      <td colSpan={2} className="px-2 py-1.5 font-semibold text-[9px] uppercase" style={{ color: 'var(--text-muted)' }}>Total</td>
+                                      <td colSpan={2} className="px-2 py-1.5 font-semibold text-[11px] uppercase" style={{ color: 'var(--text-muted)' }}>Total</td>
                                       <td className="px-2 py-1.5 text-right font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
                                         {formatCurrency(tablaAmort.reduce((s, r) => s + r.cuota, 0))}
                                       </td>
@@ -1256,7 +1311,7 @@ export default function DeudasPage() {
                                 </table>
                               )}
                               {tablaAmort.length === 0 && (
-                                <table className="w-full text-[9px]" style={{ minWidth: 280 }}>
+                                <table className="w-full text-[11px]" style={{ minWidth: 280 }}>
                                   <thead>
                                     <tr style={{ color: 'var(--text-muted)' }}>
                                       <th className="px-2 py-1 text-left font-semibold uppercase">Fecha</th>
@@ -1277,7 +1332,7 @@ export default function DeudasPage() {
                                       <td className="px-2 py-1.5 text-center">
                                         <span className="px-1.5 py-0.5 rounded-full font-semibold"
                                           style={{ background: 'color-mix(in srgb, var(--text-muted) 12%, transparent)', color: 'var(--text-muted)' }}>
-                                          Origen
+                                          Deuda inicial
                                         </span>
                                       </td>
                                     </tr>
@@ -1299,7 +1354,7 @@ export default function DeudasPage() {
                                                 : 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
                                               color: m.tipo === 'pago' ? 'var(--accent-green)' : 'var(--accent-rose)',
                                             }}>
-                                            {m.tipo === 'cargo' ? 'Cargo' : 'Pago'}
+                                            {m.tipo === 'cargo' ? 'Más deuda' : 'Pago'}
                                           </span>
                                         </td>
                                       </tr>
@@ -1309,8 +1364,8 @@ export default function DeudasPage() {
                               )}
                             </div>
                             {tablaAmort.length > 0 && (
-                              <p className="text-[8px] mt-1.5 px-2" style={{ color: 'var(--text-muted)' }}>
-                                ✓ pagada · ≈ parcial · ! vencida sin pago · — pendiente{!tieneInteres ? ' · si pagas de más, las cuotas que quedan se recalculan' : ''}
+                              <p className="text-[10px] mt-1.5 px-2" style={{ color: 'var(--text-muted)' }}>
+                                ✓ pagada · ≈ pagaste menos · ! atrasada · — por pagar{!tieneInteres ? ' · si pagas de más, las cuotas que quedan bajan' : ''}
                               </p>
                             )}
                           </div>
@@ -1330,58 +1385,54 @@ export default function DeudasPage() {
       <Modal
         open={modalDeuda}
         onClose={() => { setModalDeuda(false); setEditandoId(null) }}
-        title={editandoId ? 'Editar Deuda' : 'Nueva Deuda'}>
+        title={editandoId ? 'Editar deuda' : 'Nueva deuda'}>
 
-        {(!editandoId || esTipoPrestamo(tipoSeleccionado)) && (
-          <div className="grid grid-cols-2 gap-2 mb-4">
-            {Object.entries(TIPO_CONFIG)
-              // Al editar solo se puede cambiar entre Financiación y Préstamo (mismo formulario)
-              .filter(([key]) => !editandoId || esTipoPrestamo(key))
-              .map(([key, cfg]) => {
-                const Icon = cfg.icon
-                const sel = tipoSeleccionado === key
-                return (
-                  <button type="button" key={key}
-                    onClick={() => {
-                      setTipoSeleccionado(key)
-                      if (key === 'financiacion') setFormPrestamo(p => ({ ...p, tipo: 'debo', emoji: p.emoji === '🏦' ? '🛒' : p.emoji }))
-                    }}
-                    className="py-2 px-2.5 rounded-xl text-left transition-all"
-                    style={{
-                      background: sel ? `color-mix(in srgb, ${cfg.color} 15%, transparent)` : 'var(--bg-secondary)',
-                      color: sel ? cfg.color : 'var(--text-muted)',
-                      border: `1px solid ${sel ? `color-mix(in srgb, ${cfg.color} 40%, transparent)` : 'var(--border-glass)'}`,
-                    }}>
-                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase"><Icon size={12} /> {cfg.label}</span>
-                    <span className="block text-[9px] font-normal mt-0.5 opacity-80">{cfg.desc}</span>
-                  </button>
-                )
-              })}
+        {/* Al crear: solo 3 opciones */}
+        {!editandoId && (
+          <div className="space-y-2 mb-5">
+            <p className="ff-label">¿Qué quieres apuntar?</p>
+            {OPCIONES_NUEVA.map(o => {
+              const Icon = o.icon
+              const sel = opcionActual === o.key
+              return (
+                <button type="button" key={o.key} onClick={() => elegirOpcion(o.key)}
+                  className="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl text-left transition-all"
+                  style={{
+                    background: sel ? `color-mix(in srgb, ${o.color} 14%, transparent)` : 'var(--bg-secondary)',
+                    border: `1px solid ${sel ? `color-mix(in srgb, ${o.color} 40%, transparent)` : 'var(--border-glass)'}`,
+                  }}>
+                  <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0"
+                    style={{ background: `color-mix(in srgb, ${o.color} 15%, transparent)`, color: o.color }}>
+                    <Icon size={16} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-semibold" style={{ color: sel ? o.color : 'var(--text-primary)' }}>{o.label}</span>
+                    <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>{o.desc}</span>
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
 
         <div>
-          {/* ── TARJETA ── */}
+          {/* ── COMPRA CON TARJETA ── */}
           {tipoSeleccionado === 'tarjeta' && (
             <div className="space-y-4">
-              <TipoDeudorToggle value={formTarjeta.tipo} onChange={v => setFormTarjeta(p => ({ ...p, tipo: v }))} />
+              {editandoId && (
+                <TipoDeudorToggle value={formTarjeta.tipo} onChange={v => setFormTarjeta(p => ({ ...p, tipo: v }))} />
+              )}
               <SelectorQuien value={formTarjeta.quien} onChange={v => setFormTarjeta(p => ({ ...p, quien: v }))}
                 opciones={opcionesQuien} esMeDeben={formTarjeta.tipo === 'medeben'} />
               {!editandoId && misTarjetas.length > 0 && (
-                <div className="p-3 rounded-2xl border border-dashed"
-                  style={{
-                    borderColor: 'color-mix(in srgb, var(--accent-violet) 30%, transparent)',
-                    background: 'color-mix(in srgb, var(--accent-violet) 4%, transparent)',
-                  }}>
-                  <label className="text-[10px] font-semibold uppercase mb-2 block" style={{ color: 'var(--accent-violet)' }}>
-                    Selecciona la tarjeta usada
-                  </label>
-                  <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                <div>
+                  <Etiqueta info="Si eliges una de tus tarjetas, se rellenan solos los días de cierre y de pago.">¿Con qué tarjeta?</Etiqueta>
+                  <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar mt-1">
                     {misTarjetas.map(t => (
                       <button key={t.id} type="button"
                         onClick={() => { if (t.estado !== 'pausada') handleSeleccionarTarjetaPerfil(t.id) }}
                         disabled={t.estado === 'pausada'}
-                        className="flex-shrink-0 px-3 py-2 rounded-xl border text-[10px] font-semibold uppercase transition-all flex items-center gap-2"
+                        className="flex-shrink-0 px-3 py-2 rounded-xl border text-[12px] font-semibold transition-all flex items-center gap-2"
                         style={{
                           borderColor: t.estado === 'pausada' ? 'var(--border-glass)' : formTarjeta.tarjeta_id === t.id ? t.color : `${t.color}40`,
                           color: t.estado === 'pausada' ? 'var(--text-muted)' : t.color,
@@ -1391,9 +1442,9 @@ export default function DeudasPage() {
                         }}>
                         💳 {t.nombre_tarjeta}
                         {t.estado === 'pausada' && (
-                          <span className="text-[8px] font-semibold px-1.5 py-0.5 rounded-full ml-1"
+                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full ml-1"
                             style={{ background: 'color-mix(in srgb, var(--accent-terra) 15%, transparent)', color: 'var(--accent-terra)' }}>
-                            PAUSADA
+                            Pausada
                           </span>
                         )}
                       </button>
@@ -1403,46 +1454,37 @@ export default function DeudasPage() {
               )}
               <div className="grid grid-cols-4 gap-3">
                 <div>
-                  <label className="ff-label">Emoji</label>
+                  <Etiqueta>Icono</Etiqueta>
                   <input className="ff-input text-center text-xl" maxLength={8}
                     value={formTarjeta.emoji} onChange={e => setFormTarjeta(p => ({ ...p, emoji: e.target.value }))} />
                 </div>
                 <div className="col-span-3">
-                  <label className="ff-label">¿Qué compraste?</label>
-                  <input className="ff-input" required placeholder="Ej: Nevera nueva..."
+                  <Etiqueta>¿Qué compraste?</Etiqueta>
+                  <input className="ff-input" required placeholder="Ej: Nevera nueva"
                     value={formTarjeta.nombre} onChange={e => setFormTarjeta(p => ({ ...p, nombre: e.target.value }))} />
                 </div>
-              </div>
-              <div>
-                <label className="ff-label">Descripción (opcional)</label>
-                <input className="ff-input" placeholder="Ej: Motivo, detalles, acuerdo..."
-                  value={formTarjeta.descripcion} onChange={e => setFormTarjeta(p => ({ ...p, descripcion: e.target.value }))} />
               </div>
               <CategoriaToggle value={formTarjeta.categoria} onChange={v => setFormTarjeta(p => ({ ...p, categoria: v }))} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Monto Total</label>
+                  <Etiqueta>¿Cuánto costó?</Etiqueta>
                   <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00" required
                     value={formTarjeta.monto_compra} onChange={e => setFormTarjeta(p => ({ ...p, monto_compra: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="ff-label">Número de cuotas</label>
+                  <Etiqueta info="En cuántos meses lo pagas. Pon 1 si lo pagas de una vez.">¿En cuántas cuotas?</Etiqueta>
                   <input className="ff-input" type="number" min="1" placeholder="1" required
                     value={formTarjeta.num_cuotas} onChange={e => setFormTarjeta(p => ({ ...p, num_cuotas: e.target.value }))} />
                 </div>
               </div>
               {formTarjeta.monto_compra && formTarjeta.num_cuotas && (
-                <div className="px-3 py-2 rounded-xl text-[10px] font-semibold"
+                <div className="px-3 py-2 rounded-xl text-[12px] font-semibold"
                   style={{ background: 'color-mix(in srgb, var(--accent-violet) 8%, transparent)', color: 'var(--accent-violet)' }}>
-                  Cuota mensual estimada:{' '}
-                  <span className="font-semibold">
-                    {formatCurrency(parseFloat(formTarjeta.monto_compra) / parseInt(formTarjeta.num_cuotas) || 0)}
-                  </span>
+                  Pagarás {formatCurrency(parseFloat(formTarjeta.monto_compra) / parseInt(formTarjeta.num_cuotas) || 0)} al mes
                 </div>
               )}
               <div>
-                <label className="ff-label">Fecha de la compra</label>
-                {/* 🔴 FIX: DatePicker recibe date (string), no evento */}
+                <Etiqueta>Fecha de la compra</Etiqueta>
                 <DatePicker
                   value={formTarjeta.fecha_operacion}
                   onChange={date => setFormTarjeta(p => ({ ...p, fecha_operacion: date }))}
@@ -1451,12 +1493,12 @@ export default function DeudasPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Día de corte</label>
+                  <Etiqueta info="El día en que el banco cierra el mes de la tarjeta (en el extracto pone «fecha de corte»). Lo que compras después de ese día se paga un mes más tarde. Si no lo sabes, déjalo vacío.">Día de cierre</Etiqueta>
                   <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 23"
                     value={formTarjeta.dia_corte} onChange={e => setFormTarjeta(p => ({ ...p, dia_corte: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="ff-label">Día límite de pago</label>
+                  <Etiqueta info="Hasta qué día del mes puedes pagar la tarjeta sin recargo.">Último día para pagar</Etiqueta>
                   <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 3"
                     value={formTarjeta.dia_pago} onChange={e => setFormTarjeta(p => ({ ...p, dia_pago: e.target.value }))} />
                 </div>
@@ -1470,83 +1512,59 @@ export default function DeudasPage() {
                 if (!prox?.fecha) return null
                 const fmt = dt => dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
                 return (
-                  <p className="text-[10px] px-1" style={{ color: 'var(--text-muted)' }}>
-                    {prox.corte ? <>Entra en el corte del <b>{fmt(prox.corte)}</b> · </> : null}
+                  <p className="text-[12px] px-1" style={{ color: 'var(--text-muted)' }}>
                     Primer pago antes del <b style={{ color: 'var(--text-secondary)' }}>{fmt(prox.fecha)}</b>
                   </p>
                 )
               })()}
-              {!editandoId && (
-                <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
-                  <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
-                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="ff-label">Ya abonado</label>
-                      <input className="ff-input" type="number" step="0.01" min="0" placeholder="0.00"
-                        value={formTarjeta.abono_previo} onChange={e => setFormTarjeta(p => ({ ...p, abono_previo: e.target.value }))} />
-                    </div>
-                    <div>
-                      <label className="ff-label">Cuotas ya pagadas</label>
-                      <input className="ff-input" type="number" min="0" placeholder="0"
-                        value={formTarjeta.cuotas_previas} onChange={e => setFormTarjeta(p => ({ ...p, cuotas_previas: e.target.value }))} />
-                    </div>
-                  </div>
-                  <PreviewAbono tipo="tarjeta" form={formTarjeta} />
-                </div>
-              )}
-              <div>
-                <label className="ff-label">WhatsApp (opcional)</label>
-                <input className="ff-input" type="tel" placeholder="Ej: 573001234567"
-                  value={formTarjeta.telefono} onChange={e => setFormTarjeta(p => ({ ...p, telefono: e.target.value }))} />
-                <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>Número internacional sin + (ej: 57 para Colombia)</p>
-              </div>
-              <ColorPicker value={formTarjeta.color} colors={themeColors} onChange={c => setFormTarjeta(p => ({ ...p, color: c }))} />
+              {!editandoId && bloqueYaPagado('tarjeta', formTarjeta, setFormTarjeta)}
+              <MasOpciones>
+                <CamposExtra form={formTarjeta} setForm={setFormTarjeta} colors={themeColors} />
+              </MasOpciones>
             </div>
           )}
 
-          {/* ── PRÉSTAMO ── */}
-          {esTipoPrestamo(tipoSeleccionado) && (
+          {/* ── PRÉSTAMO / A PLAZOS (lo que debo) o DINERO PRESTADO (me deben) ── */}
+          {esTipoPrestamo(tipoSeleccionado) && (() => {
+            const meDeben = formPrestamo.tipo === 'medeben' && tipoSeleccionado === 'prestamo'
+            return (
             <div className="space-y-4">
-              {tipoSeleccionado === 'prestamo' && (
+              {editandoId && tipoSeleccionado === 'prestamo' && (
                 <TipoDeudorToggle value={formPrestamo.tipo} onChange={v => setFormPrestamo(p => ({ ...p, tipo: v }))} />
               )}
               <SelectorQuien value={formPrestamo.quien} onChange={v => setFormPrestamo(p => ({ ...p, quien: v }))}
-                opciones={opcionesQuien} esMeDeben={formPrestamo.tipo === 'medeben' && tipoSeleccionado === 'prestamo'} />
+                opciones={opcionesQuien} esMeDeben={meDeben} />
               <div className="grid grid-cols-4 gap-3">
                 <div>
-                  <label className="ff-label">Emoji</label>
+                  <Etiqueta>Icono</Etiqueta>
                   <input className="ff-input text-center text-xl" maxLength={8}
                     value={formPrestamo.emoji} onChange={e => setFormPrestamo(p => ({ ...p, emoji: e.target.value }))} />
                 </div>
                 <div className="col-span-3">
-                  <label className="ff-label">{tipoSeleccionado === 'financiacion' ? '¿Qué financiaste?' : 'Nombre del préstamo'}</label>
-                  <input className="ff-input" required placeholder={tipoSeleccionado === 'financiacion' ? 'Ej: Coche BBVA, Klarna batidora…' : 'Ej: Préstamo Juan...'}
+                  <Etiqueta>{meDeben ? '¿A quién se lo prestaste?' : '¿Qué es?'}</Etiqueta>
+                  <input className="ff-input" required placeholder={meDeben ? 'Ej: Juan' : 'Ej: Préstamo coche, Klarna batidora…'}
                     value={formPrestamo.nombre} onChange={e => setFormPrestamo(p => ({ ...p, nombre: e.target.value }))} />
                 </div>
               </div>
-              <div>
-                <label className="ff-label">Descripción (opcional)</label>
-                <input className="ff-input" placeholder="Ej: Motivo salud, para renovar casa..."
-                  value={formPrestamo.descripcion} onChange={e => setFormPrestamo(p => ({ ...p, descripcion: e.target.value }))} />
-              </div>
-              {(formPrestamo.tipo !== 'medeben' || tipoSeleccionado === 'financiacion') && (
+              {!meDeben && (
                 <CategoriaToggle value={formPrestamo.categoria} onChange={v => setFormPrestamo(p => ({ ...p, categoria: v }))} />
               )}
               <div>
-                <label className="ff-label">{tipoSeleccionado === 'financiacion' ? 'Importe financiado' : 'Capital prestado'}</label>
+                <Etiqueta info={meDeben ? 'El dinero que le diste, sin contar intereses.' : 'El dinero que te prestaron o el precio de lo que compraste, sin contar intereses.'}>
+                  {meDeben ? '¿Cuánto le prestaste?' : '¿Cuánto te prestaron o cuánto costó?'}
+                </Etiqueta>
                 <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00" required
                   value={formPrestamo.capital} onChange={e => setFormPrestamo(p => ({ ...p, capital: e.target.value }))} />
               </div>
 
-              {/* ── Tipo de interés ── */}
+              {/* ── Intereses ── */}
               <div>
-                <label className="ff-label mb-2 block">Tipo de interés</label>
+                <Etiqueta className="mb-2" info="Los intereses son lo que se paga de más por el préstamo. Si devuelves lo mismo que te dieron, elige «No».">¿Tiene intereses?</Etiqueta>
                 <div className="grid grid-cols-2 gap-2">
-                  {[{ v: false, l: '0% — Sin interés' }, { v: true, l: 'Con interés' }].map(c => (
+                  {[{ v: false, l: 'No' }, { v: true, l: 'Sí' }].map(c => (
                     <button type="button" key={String(c.v)}
                       onClick={() => setFormPrestamo(p => ({ ...p, tiene_interes: c.v, tasa_interes: '' }))}
-                      className="py-2.5 rounded-xl text-[10px] font-semibold uppercase transition-all"
+                      className="py-2.5 rounded-xl text-[12px] font-semibold transition-all"
                       style={{
                         background: formPrestamo.tiene_interes === c.v ? 'color-mix(in srgb, var(--accent-rose) 10%, transparent)' : 'var(--bg-secondary)',
                         color: formPrestamo.tiene_interes === c.v ? 'var(--accent-rose)' : 'var(--text-muted)',
@@ -1559,100 +1577,37 @@ export default function DeudasPage() {
 
                 {formPrestamo.tiene_interes && (
                   <div className="mt-3 space-y-2">
-                    {/* ── NUEVO: toggle período de tasa (anual / mensual) ── */}
                     <div>
-                      <label className="ff-label mb-1.5 block">Período de la tasa</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[
-                          { v: 'anual', l: '% Anual', desc: 'Lo habitual: TIN anual del contrato' },
-                          { v: 'mensual', l: '% Mensual', desc: 'Solo si te lo dan al mes' },
-                        ].map(p => (
-                          <button type="button" key={p.v}
-                            onClick={() => setFormPrestamo(prev => ({ ...prev, periodo_tasa: p.v, tasa_interes: '' }))}
-                            className="py-2.5 px-3 rounded-xl text-[10px] font-semibold uppercase transition-all text-left"
-                            style={{
-                              background: formPrestamo.periodo_tasa === p.v
-                                ? 'color-mix(in srgb, var(--accent-violet) 12%, transparent)'
-                                : 'var(--bg-secondary)',
-                              color: formPrestamo.periodo_tasa === p.v ? 'var(--accent-violet)' : 'var(--text-muted)',
-                              border: `1px solid ${formPrestamo.periodo_tasa === p.v
-                                ? 'color-mix(in srgb, var(--accent-violet) 30%, transparent)'
-                                : 'var(--border-glass)'}`,
-                            }}>
-                            <div>{p.l}</div>
-                            <div className="text-[8px] normal-case font-normal mt-0.5 opacity-70">{p.desc}</div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Input de tasa */}
-                    <div>
-                      <label className="ff-label">
-                        TIN {formPrestamo.periodo_tasa === 'mensual' ? 'mensual' : 'anual'} (%)
-                      </label>
+                      <Etiqueta info="El % que cobran al año. En el contrato del banco aparece como «TIN». No pongas la TAE: esa es otra cifra que solo sirve para comparar préstamos.">
+                        Interés {formPrestamo.periodo_tasa === 'mensual' ? 'al mes' : 'al año'} (%)
+                      </Etiqueta>
                       <input className="ff-input" type="number" min="0" step="0.01"
                         placeholder={formPrestamo.periodo_tasa === 'mensual' ? 'Ej: 0.65' : 'Ej: 7.95'}
                         value={formPrestamo.tasa_interes}
                         onChange={e => setFormPrestamo(p => ({ ...p, tasa_interes: e.target.value }))} />
-                      <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>
-                        El TIN de tu contrato. Con él se calcula la cuota (sistema francés, como los bancos).
+                    </div>
+                    <button type="button"
+                      onClick={() => setFormPrestamo(p => ({ ...p, periodo_tasa: p.periodo_tasa === 'mensual' ? 'anual' : 'mensual', tasa_interes: '' }))}
+                      className="text-[11px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+                      {formPrestamo.periodo_tasa === 'mensual' ? 'Me lo dieron al año' : '¿Te dieron el interés al mes?'}
+                    </button>
+                    {formPrestamo.periodo_tasa === 'mensual' && parseFloat(formPrestamo.tasa_interes) > 0 && (
+                      <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                        = {(parseFloat(formPrestamo.tasa_interes) * 12).toFixed(2)}% al año
                       </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="ff-label">TAE (%) opcional</label>
-                        <input className="ff-input" type="number" min="0" step="0.01" placeholder="Ej: 9.12"
-                          value={formPrestamo.tae}
-                          onChange={e => setFormPrestamo(p => ({ ...p, tae: e.target.value }))} />
-                      </div>
-                      <div>
-                        <label className="ff-label">Comisión apertura</label>
-                        <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00"
-                          value={formPrestamo.comision_apertura}
-                          onChange={e => setFormPrestamo(p => ({ ...p, comision_apertura: e.target.value }))} />
-                      </div>
-                    </div>
-                    <p className="text-[9px] px-1" style={{ color: 'var(--text-muted)' }}>
-                      La TAE incluye comisiones y sirve para comparar préstamos; es informativa.
-                    </p>
-
-                    {/* Preview: muestra equivalencia entre anual y mensual */}
-                    {formPrestamo.tasa_interes && parseFloat(formPrestamo.tasa_interes) > 0 && (
-                      <div className="px-3 py-2 rounded-xl text-[10px]"
-                        style={{
-                          background: 'color-mix(in srgb, var(--accent-violet) 6%, transparent)',
-                          color: 'var(--accent-violet)',
-                          border: '1px solid color-mix(in srgb, var(--accent-violet) 15%, transparent)',
-                        }}>
-                        {formPrestamo.periodo_tasa === 'mensual' ? (
-                          <>
-                            <span className="font-semibold">{parseFloat(formPrestamo.tasa_interes)}% mensual</span>
-                            {' '}= equivale a{' '}
-                            <span className="font-semibold">{(parseFloat(formPrestamo.tasa_interes) * 12).toFixed(2)}% anual</span>
-                            {' '}(para el cálculo de cuotas)
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-semibold">{parseFloat(formPrestamo.tasa_interes)}% anual</span>
-                            {' '}= equivale a{' '}
-                            <span className="font-semibold">{(parseFloat(formPrestamo.tasa_interes) / 12).toFixed(3)}% mensual</span>
-                          </>
-                        )}
-                      </div>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Plazo */}
+              {/* ── Forma de devolverlo ── */}
               <div>
-                <label className="ff-label mb-2 block">Plazo de devolución</label>
+                <Etiqueta className="mb-2" info="«En cuotas»: se paga lo mismo cada mes durante unos meses. «Sin fecha fija»: se va devolviendo cuando se puede.">¿Cómo se devuelve?</Etiqueta>
                 <div className="grid grid-cols-2 gap-2">
-                  {[{ v: false, l: 'Plazo fijo' }, { v: true, l: 'Pago libre' }].map(c => (
+                  {[{ v: false, l: 'En cuotas' }, { v: true, l: 'Sin fecha fija' }].map(c => (
                     <button type="button" key={String(c.v)}
                       onClick={() => setFormPrestamo(p => ({ ...p, plazo_libre: c.v, plazo_meses: '' }))}
-                      className="py-2.5 rounded-xl text-[10px] font-semibold uppercase transition-all"
+                      className="py-2.5 rounded-xl text-[12px] font-semibold transition-all"
                       style={{
                         background: formPrestamo.plazo_libre === c.v ? 'color-mix(in srgb, var(--accent-blue) 10%, transparent)' : 'var(--bg-secondary)',
                         color: formPrestamo.plazo_libre === c.v ? 'var(--accent-blue)' : 'var(--text-muted)',
@@ -1663,91 +1618,66 @@ export default function DeudasPage() {
                   ))}
                 </div>
                 {!formPrestamo.plazo_libre && (
-                  <div className="mt-2">
-                    <label className="ff-label">Plazo (meses)</label>
-                    <input className="ff-input" type="number" min="1" placeholder="Ej: 48"
-                      value={formPrestamo.plazo_meses}
-                      onChange={e => setFormPrestamo(p => ({ ...p, plazo_meses: e.target.value }))} />
-                    <label className="ff-label mt-3 block">Cuota del contrato (opcional)</label>
-                    <input className="ff-input" type="number" min="0" step="0.01" placeholder="Si la sabes, ponla exacta"
-                      value={formPrestamo.cuota_contrato}
-                      onChange={e => setFormPrestamo(p => ({ ...p, cuota_contrato: e.target.value }))} />
-                    <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>
-                      Si la dejas vacía, se calcula con el TIN y el plazo.
-                    </p>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div>
+                      <Etiqueta>¿Cuántos meses?</Etiqueta>
+                      <input className="ff-input" type="number" min="1" placeholder="Ej: 12"
+                        value={formPrestamo.plazo_meses}
+                        onChange={e => setFormPrestamo(p => ({ ...p, plazo_meses: e.target.value }))} />
+                    </div>
+                    <div>
+                      <Etiqueta info="Si sabes cuánto pagas exactamente cada mes (sale en el contrato o en el banco), ponlo y se usará ese importe. Si lo dejas vacío, la app lo calcula.">Cuota exacta</Etiqueta>
+                      <input className="ff-input" type="number" min="0" step="0.01" placeholder="Opcional"
+                        value={formPrestamo.cuota_contrato}
+                        onChange={e => setFormPrestamo(p => ({ ...p, cuota_contrato: e.target.value }))} />
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* Preview cuota estimada */}
-              {/* Preview cuota estimada */}
+              {/* Resumen de lo que se pagará */}
               {formPrestamo.capital && !formPrestamo.plazo_libre && formPrestamo.plazo_meses && (() => {
                 const capital = parseFloat(formPrestamo.capital) || 0
                 const meses = parseInt(formPrestamo.plazo_meses) || 1
                 const tasaAnual = formPrestamo.tiene_interes
                   ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa)
                   : 0
-                const tasaMensual = tasaAnual / 100 / 12
                 const cuotaContrato = parseFloat(formPrestamo.cuota_contrato) || 0
                 const cuota = cuotaContrato > 0 ? cuotaContrato : calcularCuotaFrances(capital, tasaAnual, meses)
                 const totalAPagar = cuota * meses
                 const interesTotal = Math.max(0, totalAPagar - capital)
-                const comision = parseFloat(formPrestamo.comision_apertura) || 0
-
                 return (
-                  <div className="rounded-xl overflow-hidden text-[10px]"
+                  <div className="rounded-xl overflow-hidden text-[12px]"
                     style={{ border: '1px solid color-mix(in srgb, var(--accent-rose) 20%, transparent)' }}>
-                    {/* Fila cuota */}
                     <div className="flex items-center justify-between px-3 py-2"
                       style={{ background: 'color-mix(in srgb, var(--accent-rose) 8%, transparent)' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Cuota mensual</span>
+                      <span style={{ color: 'var(--text-muted)' }}>{meDeben ? 'Te pagará cada mes' : 'Pagarás cada mes'}</span>
                       <span className="font-semibold" style={{ color: 'var(--accent-rose)' }}>
                         {formatCurrency(cuota)} × {meses}
                       </span>
                     </div>
-                    {/* Fila interés total (solo si hay interés) */}
                     {interesTotal > 0.01 && (
                       <div className="flex items-center justify-between px-3 py-2 border-t"
-                        style={{
-                          borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)',
-                          background: 'color-mix(in srgb, var(--accent-rose) 4%, transparent)',
-                        }}>
-                        <span style={{ color: 'var(--text-muted)' }}>Total intereses</span>
-                        <span className="font-semibold" style={{ color: 'var(--accent-terra)' }}>
-                          + {formatCurrency(interesTotal)}
-                        </span>
+                        style={{ borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>Intereses en total</span>
+                        <span className="font-semibold" style={{ color: 'var(--accent-terra)' }}>+ {formatCurrency(interesTotal)}</span>
                       </div>
                     )}
-                    {/* Fila total a pagar */}
                     <div className="flex items-center justify-between px-3 py-2.5 border-t"
                       style={{
                         borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)',
                         background: 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
                       }}>
-                      <span className="font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
-                        Total a pagar
-                      </span>
-                      <span className="font-semibold text-sm" style={{ color: 'var(--accent-rose)' }}>
-                        {formatCurrency(totalAPagar)}
-                      </span>
+                      <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>{meDeben ? 'Te devolverá en total' : 'Pagarás en total'}</span>
+                      <span className="font-semibold text-sm" style={{ color: 'var(--accent-rose)' }}>{formatCurrency(totalAPagar)}</span>
                     </div>
-                    {comision > 0 && (
-                      <div className="flex items-center justify-between px-3 py-2 border-t"
-                        style={{ borderColor: 'color-mix(in srgb, var(--accent-rose) 15%, transparent)' }}>
-                        <span style={{ color: 'var(--text-muted)' }}>Coste total con comisión</span>
-                        <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                          {formatCurrency(totalAPagar + comision)}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 )
               })()}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Primer pago</label>
-                  {/* 🔴 FIX: DatePicker recibe date (string), no evento */}
+                  <Etiqueta info="La fecha del primer pago (no la de firma).">Primer pago</Etiqueta>
                   <DatePicker
                     value={formPrestamo.fecha_primer_pago}
                     onChange={date => setFormPrestamo(p => ({ ...p, fecha_primer_pago: date }))}
@@ -1755,122 +1685,59 @@ export default function DeudasPage() {
                   />
                 </div>
                 <div>
-                  <label className="ff-label">Día de pago mensual</label>
+                  <Etiqueta info="Qué día de cada mes toca pagar. Sirve para avisarte y para el calendario.">Día de pago</Etiqueta>
                   <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 5"
                     value={formPrestamo.dia_pago}
                     onChange={e => setFormPrestamo(p => ({ ...p, dia_pago: e.target.value }))} />
                 </div>
               </div>
-              {!editandoId && (
-                <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
-                  <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
-                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="ff-label">Ya abonado</label>
-                      <input className="ff-input" type="number" step="0.01" min="0" placeholder="0.00"
-                        value={formPrestamo.abono_previo} onChange={e => setFormPrestamo(p => ({ ...p, abono_previo: e.target.value }))} />
-                    </div>
-                    <div>
-                      <label className="ff-label">Cuotas ya pagadas</label>
-                      <input className="ff-input" type="number" min="0" placeholder="0"
-                        value={formPrestamo.cuotas_previas} onChange={e => setFormPrestamo(p => ({ ...p, cuotas_previas: e.target.value }))} />
-                    </div>
-                  </div>
-                  <PreviewAbono tipo="prestamo" form={formPrestamo} />
-                </div>
-              )}
-              <div>
-                <label className="ff-label">WhatsApp (opcional)</label>
-                <input className="ff-input" type="tel" placeholder="Ej: 573001234567"
-                  value={formPrestamo.telefono} onChange={e => setFormPrestamo(p => ({ ...p, telefono: e.target.value }))} />
-                <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>Número internacional sin + (ej: 57 para Colombia)</p>
-              </div>
-              <ColorPicker value={formPrestamo.color} colors={themeColors} onChange={c => setFormPrestamo(p => ({ ...p, color: c }))} />
+              {!editandoId && bloqueYaPagado('prestamo', formPrestamo, setFormPrestamo)}
+              <MasOpciones>
+                <CamposExtra form={formPrestamo} setForm={setFormPrestamo} colors={themeColors} />
+              </MasOpciones>
             </div>
-          )}
+            )
+          })()}
 
-          {/* ── CUOTA ── */}
+          {/* ── PAGO FIJO (tipo antiguo "Cuota": solo al editar deudas que ya existían) ── */}
           {tipoSeleccionado === 'cuota' && (
             <div className="space-y-4">
               <TipoDeudorToggle value={formCuota.tipo} onChange={v => setFormCuota(p => ({ ...p, tipo: v }))} />
               <SelectorQuien value={formCuota.quien} onChange={v => setFormCuota(p => ({ ...p, quien: v }))}
                 opciones={opcionesQuien} esMeDeben={formCuota.tipo === 'medeben'} />
-              <div className="px-3 py-2.5 rounded-xl text-[10px] leading-relaxed"
-                style={{
-                  background: 'color-mix(in srgb, var(--accent-terra) 8%, transparent)',
-                  color: 'var(--accent-terra)',
-                  border: '1px solid color-mix(in srgb, var(--accent-terra) 20%, transparent)',
-                }}>
-                <strong>Cuota mensual:</strong> selecciona una deuda existente para crear su cuota mensual,
-                o rellena manualmente si es un pago recurrente nuevo.
-              </div>
-              {deudas.filter(d => d.tipo_deuda !== 'cuota' && d.estado !== 'pagada').length > 0 && (
-                <div>
-                  <label className="ff-label">Traer cuota de una deuda existente (opcional)</label>
-                  <CustomSelect
-                    value={formCuota.deuda_origen_id}
-                    onChange={id => {
-                      const d = deudas.find(x => x.id === id)
-                      if (d) {
-                        setFormCuota(p => ({
-                          ...p, deuda_origen_id: id, nombre: `Cuota ${d.nombre}`,
-                          emoji: d.emoji || '📅', monto: d.cuota?.toString() || d.pendiente?.toString() || '',
-                          dia_pago: d.dia_pago?.toString() || '',
-                          color: themeColors.includes(d.color) ? d.color : (themeColors[0] || d.color),
-                          categoria: d.categoria || 'deseo',
-                        }))
-                      } else {
-                        setFormCuota(p => ({ ...p, deuda_origen_id: '' }))
-                      }
-                    }}
-                    options={deudas.filter(d => d.tipo_deuda !== 'cuota' && d.estado !== 'pagada').map(d => ({
-                      id: d.id,
-                      label: `${d.emoji} ${d.nombre} · ${d.cuota > 0 ? `${formatCurrency(d.cuota)}/mes` : `Pendiente ${formatCurrency(d.pendiente)}`}`,
-                    }))}
-                    placeholder="— Rellenar manualmente —"
-                  />
-                </div>
-              )}
               <div className="grid grid-cols-4 gap-3">
                 <div>
-                  <label className="ff-label">Emoji</label>
+                  <Etiqueta>Icono</Etiqueta>
                   <input className="ff-input text-center text-xl" maxLength={8}
                     value={formCuota.emoji} onChange={e => setFormCuota(p => ({ ...p, emoji: e.target.value }))} />
                 </div>
                 <div className="col-span-3">
-                  <label className="ff-label">Nombre de la cuota</label>
-                  <input className="ff-input" required placeholder="Ej: Cuota préstamo coche..."
+                  <Etiqueta>Nombre</Etiqueta>
+                  <input className="ff-input" required placeholder="Ej: Klarna batidora"
                     value={formCuota.nombre} onChange={e => setFormCuota(p => ({ ...p, nombre: e.target.value }))} />
                 </div>
-              </div>
-              <div>
-                <label className="ff-label">Descripción (opcional)</label>
-                <input className="ff-input" placeholder="Ej: Detalles del acuerdo..."
-                  value={formCuota.descripcion} onChange={e => setFormCuota(p => ({ ...p, descripcion: e.target.value }))} />
               </div>
               <CategoriaToggle value={formCuota.categoria} onChange={v => setFormCuota(p => ({ ...p, categoria: v }))} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Monto de la letra</label>
+                  <Etiqueta>Importe de cada pago</Etiqueta>
                   <input className="ff-input" type="number" min="0" step="0.01" placeholder="0.00" required
                     value={formCuota.monto} onChange={e => setFormCuota(p => ({ ...p, monto: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="ff-label">Día de pago</label>
+                  <Etiqueta>Día de pago</Etiqueta>
                   <input className="ff-input" type="number" min="1" max="31" placeholder="Ej: 1" required
                     value={formCuota.dia_pago} onChange={e => setFormCuota(p => ({ ...p, dia_pago: e.target.value }))} />
                 </div>
               </div>
-              {/* Duración: la pone el usuario (Klarna 3 / 6 / 12 meses, etc.) */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Nº de cuotas</label>
+                  <Etiqueta info="Déjalo vacío si es un solo pago.">¿Cuántos pagos?</Etiqueta>
                   <input className="ff-input" type="number" min="1" step="1" placeholder="Ej: 3" autoComplete="off"
                     value={formCuota.num_cuotas} onChange={e => setFormCuota(p => ({ ...p, num_cuotas: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="ff-label">Primer pago</label>
+                  <Etiqueta>Primer pago</Etiqueta>
                   <DatePicker
                     value={formCuota.fecha_primer_pago}
                     onChange={date => setFormCuota(p => ({ ...p, fecha_primer_pago: date }))}
@@ -1878,47 +1745,16 @@ export default function DeudasPage() {
                   />
                 </div>
               </div>
-              {(() => {
-                const letra = parseFloat(formCuota.monto) || 0
-                const n = parseInt(formCuota.num_cuotas) || 0
-                return (
-                  <div className="px-3 py-2 rounded-xl text-[10px]"
-                    style={{ background: 'color-mix(in srgb, var(--accent-terra) 8%, transparent)', color: 'var(--text-secondary)' }}>
-                    {n > 0 && letra > 0
-                      ? <><b>{n} cuotas de {formatCurrency(letra)}</b> · total <b>{formatCurrency(letra * n)}</b></>
-                      : 'Deja «Nº de cuotas» vacío si es un pago único.'}
-                    <span className="block mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      ¿Tiene intereses (TIN/TAE)? Mejor créala como <b>Préstamo</b> con «Cuota del contrato».
-                    </span>
-                  </div>
-                )
-              })()}
-              {!editandoId && (
-                <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
-                  <p className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>¿Ya habías pagado una parte antes de usar la app?</p>
-                  <p className="text-[9px] -mt-1" style={{ color: 'var(--text-muted)' }}>Pon el importe, las cuotas pagadas o ambos.</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="ff-label">Ya abonado</label>
-                      <input className="ff-input" type="number" step="0.01" min="0" placeholder="0.00"
-                        value={formCuota.abono_previo || ''} onChange={e => setFormCuota(p => ({ ...p, abono_previo: e.target.value }))} />
-                    </div>
-                    <div>
-                      <label className="ff-label">Cuotas ya pagadas</label>
-                      <input className="ff-input" type="number" min="0" placeholder="0"
-                        value={formCuota.cuotas_previas || ''} onChange={e => setFormCuota(p => ({ ...p, cuotas_previas: e.target.value }))} />
-                    </div>
-                  </div>
-                  <PreviewAbono tipo="cuota" form={formCuota} />
+              {parseInt(formCuota.num_cuotas) > 0 && parseFloat(formCuota.monto) > 0 && (
+                <div className="px-3 py-2 rounded-xl text-[12px]"
+                  style={{ background: 'color-mix(in srgb, var(--accent-terra) 8%, transparent)', color: 'var(--text-secondary)' }}>
+                  <b>{parseInt(formCuota.num_cuotas)} pagos de {formatCurrency(parseFloat(formCuota.monto))}</b> · total <b>{formatCurrency(parseFloat(formCuota.monto) * parseInt(formCuota.num_cuotas))}</b>
                 </div>
               )}
-              <div>
-                <label className="ff-label">WhatsApp (opcional)</label>
-                <input className="ff-input" type="tel" placeholder="Ej: 573001234567"
-                  value={formCuota.telefono} onChange={e => setFormCuota(p => ({ ...p, telefono: e.target.value }))} />
-                <p className="text-[9px] mt-1 px-1" style={{ color: 'var(--text-muted)' }}>Número internacional sin + (ej: 57 para Colombia)</p>
-              </div>
-              <ColorPicker value={formCuota.color} colors={themeColors} onChange={c => setFormCuota(p => ({ ...p, color: c }))} />
+              {!editandoId && bloqueYaPagado('cuota', formCuota, setFormCuota)}
+              <MasOpciones>
+                <CamposExtra form={formCuota} setForm={setFormCuota} colors={themeColors} />
+              </MasOpciones>
             </div>
           )}
         </div>
@@ -1939,13 +1775,13 @@ export default function DeudasPage() {
       {(() => {
         const deudaModal = deudas.find(d => d.id === (modalMov || editandoMov?.deuda_id))
         const esMeDebenModal = deudaModal?.tipo === 'medeben'
-        const labelCargo = esMeDebenModal ? '↓ Prestar más' : '↓ Cargo'
-        const labelPago = esMeDebenModal ? '↑ Cobro recibido' : '↑ Pago'
+        const labelCargo = esMeDebenModal ? 'Presté más' : 'Añadir deuda'
+        const labelPago = esMeDebenModal ? 'Me pagó' : 'Pagué'
         const titleModal = editandoMov
-          ? 'Editar Movimiento'
+          ? 'Editar movimiento'
           : formMov.tipo === 'pago'
-            ? (esMeDebenModal ? 'Registrar Cobro' : 'Registrar Pago')
-            : (esMeDebenModal ? 'Prestar más dinero' : 'Registrar Cargo')
+            ? (esMeDebenModal ? 'Apuntar un cobro' : 'Apuntar un pago')
+            : (esMeDebenModal ? 'Prestar más dinero' : 'Añadir más deuda')
         const placeholderDesc = formMov.tipo === 'pago'
           ? (esMeDebenModal ? 'Ej: Me devolvió julio...' : 'Ej: Pago mensual')
           : (esMeDebenModal ? 'Ej: Nuevo préstamo salud...' : 'Ej: Compra supermercado...')
@@ -1957,8 +1793,8 @@ export default function DeudasPage() {
           : editandoMov
             ? 'Guardar cambios'
             : formMov.tipo === 'pago'
-              ? (esMeDebenModal ? 'Confirmar Cobro' : 'Confirmar Pago')
-              : (esMeDebenModal ? 'Registrar Préstamo' : 'Registrar Cargo')
+              ? (esMeDebenModal ? 'Guardar cobro' : 'Guardar pago')
+              : (esMeDebenModal ? 'Guardar préstamo' : 'Añadir')
         return (
           <Modal
             open={!!modalMov || !!editandoMov}
@@ -1974,7 +1810,7 @@ export default function DeudasPage() {
                   {[{ v: 'cargo', l: labelCargo }, { v: 'pago', l: labelPago }].map(t => (
                     <button type="button" key={t.v}
                       onClick={() => setFormMov(p => ({ ...p, tipo: t.v }))}
-                      className="py-2.5 rounded-xl text-xs font-semibold uppercase tracking-widest transition-all"
+                      className="py-2.5 rounded-xl text-[13px] font-semibold transition-all"
                       style={{
                         background: formMov.tipo === t.v ? 'var(--bg-card)' : 'transparent',
                         color: formMov.tipo === t.v ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -1985,19 +1821,26 @@ export default function DeudasPage() {
                   ))}
                 </div>
               )}
+              {!editandoMov && formMov.tipo === 'cargo' && (
+                <p className="text-[12px] px-1" style={{ color: 'var(--text-muted)' }}>
+                  {esMeDebenModal
+                    ? 'Le prestaste más dinero: se suma a lo que te debe.'
+                    : 'Una compra nueva o un recargo: se suma a lo que debes.'}
+                </p>
+              )}
               {editandoMov && (
-                <div className="px-3 py-2 rounded-xl text-[10px] font-semibold"
+                <div className="px-3 py-2 rounded-xl text-[12px] font-semibold"
                   style={{
                     background: editandoMov.tipo === 'pago'
                       ? 'color-mix(in srgb, var(--accent-green) 8%, transparent)'
                       : 'color-mix(in srgb, var(--accent-rose) 8%, transparent)',
                     color: editandoMov.tipo === 'pago' ? 'var(--accent-green)' : 'var(--accent-rose)',
                   }}>
-                  Tipo: {editandoMov.tipo === 'pago' ? labelPago : labelCargo} · No se puede cambiar al editar
+                  {editandoMov.tipo === 'pago' ? labelPago : labelCargo}
                 </div>
               )}
               <div>
-                <label className="ff-label">Descripción</label>
+                <label className="ff-label">¿Qué es?</label>
                 <input className="ff-input" required
                   placeholder={placeholderDesc}
                   value={formMov.descripcion}
@@ -2005,7 +1848,7 @@ export default function DeudasPage() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="ff-label">Monto</label>
+                  <label className="ff-label">Importe</label>
                   <input className="ff-input text-lg font-semibold" type="number" step="0.01" placeholder="0.00" required
                     value={formMov.monto}
                     onChange={e => setFormMov(p => ({ ...p, monto: e.target.value }))} />
@@ -2035,13 +1878,15 @@ export default function DeudasPage() {
                         }))
                       }} />
                     <span>
-                      <span className="block text-[11px] font-semibold" style={{ color: 'var(--text-primary)' }}>Pago hecho antes de usar la app</span>
-                      <span className="block text-[9px]" style={{ color: 'var(--text-muted)' }}>Descuenta de lo que debes, pero no se registra como gasto ni sale de tus ingresos.</span>
+                      <span className="flex items-center text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        Lo pagué antes de usar la app
+                        <InfoTip>Se descuenta de lo que debes, pero no cuenta como gasto (ese dinero salió antes de usar la app).</InfoTip>
+                      </span>
                     </span>
                   </label>
                   {formMov.previo && deudaModal?.plazo_meses > 0 && (
                     <div>
-                      <label className="ff-label">¿Cuántas cuotas cubre?</label>
+                      <label className="ff-label">¿Cuántas cuotas eran?</label>
                       <input className="ff-input" type="number" min="0" max={deudaModal.plazo_meses}
                         value={formMov.cuotasCubre ?? ''}
                         onChange={e => setFormMov(p => ({ ...p, cuotasCubre: e.target.value }))} />
@@ -2079,10 +1924,12 @@ export default function DeudasPage() {
 
 function CategoriaToggle({ value, onChange }) {
   return (
+    <div>
+    <Etiqueta className="mb-2" info="Para tu presupuesto. Básicos: lo necesario (casa, coche para trabajar, salud…). Estilo de vida: caprichos y ocio.">¿Qué tipo de gasto es?</Etiqueta>
     <div className="grid grid-cols-2 gap-2">
       {[{ v: 'deseo', l: 'Estilo de vida' }, { v: 'basicos', l: 'Básicos' }].map(c => (
         <button type="button" key={c.v} onClick={() => onChange(c.v)}
-          className="py-2.5 rounded-xl text-[10px] font-semibold uppercase transition-all"
+          className="py-2.5 rounded-xl text-[11px] font-semibold uppercase transition-all"
           style={{
             background: value === c.v ? 'color-mix(in srgb, var(--accent-green) 10%, transparent)' : 'var(--bg-secondary)',
             color: value === c.v ? 'var(--accent-green)' : 'var(--text-muted)',
@@ -2092,6 +1939,26 @@ function CategoriaToggle({ value, onChange }) {
         </button>
       ))}
     </div>
+    </div>
+  )
+}
+
+/** Nota, WhatsApp y color: van dentro de «Más opciones» */
+function CamposExtra({ form, setForm, colors }) {
+  return (
+    <>
+      <div>
+        <Etiqueta>Nota (opcional)</Etiqueta>
+        <input className="ff-input" placeholder="Ej: lo que acordamos, detalles…"
+          value={form.descripcion || ''} onChange={e => setForm(p => ({ ...p, descripcion: e.target.value }))} />
+      </div>
+      <div>
+        <Etiqueta info="Para mandar un mensaje con un toque desde la deuda. Escribe el número con el prefijo del país y sin «+» (ej: 34 para España, 57 para Colombia).">WhatsApp (opcional)</Etiqueta>
+        <input className="ff-input" type="tel" placeholder="Ej: 34600123456"
+          value={form.telefono || ''} onChange={e => setForm(p => ({ ...p, telefono: e.target.value }))} />
+      </div>
+      <ColorPicker value={form.color} colors={colors} onChange={c => setForm(p => ({ ...p, color: c }))} />
+    </>
   )
 }
 

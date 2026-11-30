@@ -83,7 +83,7 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
         <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl" style={{ background: 'var(--bg-secondary)' }}>
           {PERIODOS.map(p => (
             <button key={p.v} type="button" onClick={() => setPeriodo(p.v)}
-              className="py-2 rounded-xl text-[10px] font-semibold transition-all"
+              className="py-2 rounded-xl text-[11px] font-semibold transition-all"
               style={{
                 background: periodo === p.v ? 'var(--bg-card)' : 'transparent',
                 color: periodo === p.v ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -97,11 +97,11 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
         <CustomSelect value={deudaFiltro} onChange={setDeudaFiltro} options={opcionesDeuda} />
         <div className="grid grid-cols-2 gap-2">
           <div className="px-3 py-2 rounded-xl" style={{ background: 'color-mix(in srgb, var(--accent-green) 8%, transparent)' }}>
-            <p className="text-[9px] uppercase tracking-wider font-semibold" style={{ color: 'var(--text-muted)' }}>Pagado</p>
+            <p className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: 'var(--text-muted)' }}>Pagado</p>
             <p className="text-sm font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(totalPagos)}</p>
           </div>
           <div className="px-3 py-2 rounded-xl" style={{ background: 'color-mix(in srgb, var(--accent-rose) 8%, transparent)' }}>
-            <p className="text-[9px] uppercase tracking-wider font-semibold" style={{ color: 'var(--text-muted)' }}>Cargos</p>
+            <p className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: 'var(--text-muted)' }}>Más deuda</p>
             <p className="text-sm font-semibold" style={{ color: 'var(--accent-rose)' }}>{formatCurrency(totalCargos)}</p>
           </div>
         </div>
@@ -109,7 +109,7 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
 
       {/* Deudas saldadas */}
       <div>
-        <p className="text-[10px] uppercase tracking-widest font-semibold mb-2 px-1" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-[11px] uppercase tracking-widest font-semibold mb-2 px-1" style={{ color: 'var(--text-muted)' }}>
           🎉 Deudas saldadas ({saldadas.length})
         </p>
         {saldadas.length === 0 ? (
@@ -131,13 +131,13 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{d.nombre}</p>
-                      <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                         {esMeDeben ? 'Cobrada' : 'Saldada'} el {formatFecha(d.fechaSaldada)}
                       </p>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-sm font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(d.monto || d.capital || d.totalPagado)}</p>
-                      <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>{d.movs.filter(m => m.tipo === 'pago').length} pagos</p>
+                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{d.movs.filter(m => m.tipo === 'pago').length} pagos</p>
                     </div>
                     {open ? <ChevronUp size={14} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />}
                   </button>
@@ -147,7 +147,7 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
                         <MovRow key={m.id} m={m} formatCurrency={formatCurrency} onEliminar={onEliminarMov} />
                       ))}
                       <button type="button" onClick={() => onEliminarDeuda(d.id)}
-                        className="mt-2 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-semibold uppercase"
+                        className="mt-2 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold uppercase"
                         style={{ background: 'color-mix(in srgb, var(--accent-rose) 10%, transparent)', color: 'var(--accent-rose)' }}>
                         <Trash2 size={11} /> Eliminar del historial
                       </button>
@@ -162,7 +162,7 @@ export default function HistorialDeudas({ deudas, movimientos, formatCurrency, o
 
       {/* Movimientos */}
       <div>
-        <p className="text-[10px] uppercase tracking-widest font-semibold mb-2 px-1" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-[11px] uppercase tracking-widest font-semibold mb-2 px-1" style={{ color: 'var(--text-muted)' }}>
           Movimientos ({movsFiltrados.length})
         </p>
         {movsFiltrados.length === 0 ? (
@@ -193,11 +193,11 @@ function MovRow({ m, deuda, formatCurrency, onEliminar }) {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-          {deuda ? `${deuda.emoji || ''} ${deuda.nombre} · ` : ''}{m.descripcion || (esPago ? 'Pago' : 'Cargo')}
+          {deuda ? `${deuda.emoji || ''} ${deuda.nombre} · ` : ''}{m.descripcion || (esPago ? 'Pago' : 'Más deuda')}
         </p>
-        <p className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
           {formatFecha(m.fecha)}
-          {m.mes ? ` · Letra ${pad(m.mes)}/${m.año}` : ''}{esPrevio ? ' · Abono previo (no afecta ingresos)' : ''}
+          {m.mes ? ` · Cuota de ${pad(m.mes)}/${m.año}` : ''}{esPrevio ? ' · Pagado antes de usar la app' : ''}
         </p>
       </div>
       <span className="text-xs font-semibold flex-shrink-0" style={{ color }}>
