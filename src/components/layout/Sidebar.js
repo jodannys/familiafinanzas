@@ -194,7 +194,7 @@ export default function Sidebar({ paisUsuario = 'ES', tieneFamilia = true }) {
               </div>
 
               <p style={{
-                fontFamily: 'Sacramento, cursive',
+                fontFamily: 'var(--font-script), cursive',
                 fontSize: 20,
                 color: 'var(--text-primary)',
                 whiteSpace: 'nowrap',

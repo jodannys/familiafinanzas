@@ -1,7 +1,16 @@
 import './globals.css'
+import { Inter, DM_Serif_Display, Sacramento, Source_Sans_3 } from 'next/font/google'
 import { ThemeProvider } from '@/lib/themes'
 import { THEMES } from '@/lib/themesData'
 import { CurrencyProvider } from '@/lib/CurrencyContext'
+
+// Fuentes con next/font: se descargan al compilar y se sirven desde la propia web.
+// Antes se cargaban con @import de Google Fonts en globals.css, que bloqueaba el
+// primer pintado (pantalla en blanco al recargar con poca cobertura).
+const inter = Inter({ subsets: ['latin'], weight: ['300', '400', '500', '600', '700'], variable: '--font-inter', display: 'swap' })
+const dmSerif = DM_Serif_Display({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-serif', display: 'swap' })
+const sacramento = Sacramento({ subsets: ['latin'], weight: '400', variable: '--font-script', display: 'swap' })
+const sourceSans = Source_Sans_3({ subsets: ['latin'], weight: ['800', '900'], style: ['italic'], variable: '--font-marca', display: 'swap' })
 
 // Script que aplica el tema guardado antes del primer pintado (sin parpadeo).
 // Se genera desde themesData.js: todos los temas, incluidos los nuevos, entran solos.
@@ -52,7 +61,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="es" suppressHydrationWarning className={`${inter.variable} ${dmSerif.variable} ${sacramento.variable} ${sourceSans.variable}`}>
       <head>
         {/* FIX 1: eliminado <link rel="manifest"> duplicado — metadata lo inyecta */}
         <meta name="mobile-web-app-capable" content="yes" />

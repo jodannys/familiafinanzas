@@ -466,7 +466,7 @@ export default function Dashboard() {
         <h1 className="font-script" style={{
           fontSize: 32, color: 'var(--text-primary)',
           fontWeight: 400, lineHeight: 1.1,
-          fontFamily: "'Sacramento', cursive",
+          fontFamily: 'var(--font-script), cursive',
         }}>
           {/* 🟡 FIX: hora calculada una vez al montar vía ref */}
           {saludoBase(nombre, horaRef.current)}

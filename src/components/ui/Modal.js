@@ -100,7 +100,7 @@ useEffect(() => {
               fontWeight: 600,
               color: 'var(--text-secondary)',
               letterSpacing: '0.01em',
-              fontFamily: "'Inter', sans-serif",
+              fontFamily: 'var(--font-inter), sans-serif',
             }}
           >
             {title}

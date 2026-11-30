@@ -612,11 +612,11 @@ export default function DeudasPage() {
       {/* Totales de HOY (no cambian al mover el calendario) */}
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="glass-card p-3 animate-enter">
-          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo<InfoTip size={11}>Todo lo que te queda por pagar. En préstamos con intereses incluye los intereses de las cuotas que faltan.</InfoTip></p>
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>💸 Lo que debo</p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-rose)' }}>{formatCurrency(totalDebo)}</p>
         </div>
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.05s' }}>
-          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>🤝 Me deben<InfoTip size={11}>Lo que otras personas todavía te tienen que devolver.</InfoTip></p>
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>🤝 Me deben</p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(totalMeDeben)}</p>
           {(porCobrarMes > 0 || cobradoMes > 0) && (
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -631,7 +631,6 @@ export default function DeudasPage() {
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.1s' }}>
           <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>
             A pagar este mes
-            <InfoTip size={11}>La suma de las cuotas de este mes: lo que ya pagaste más lo que te falta.</InfoTip>
           </p>
           <p className="text-sm font-semibold" style={{ color: 'var(--accent-terra)' }}>{formatCurrency(cuotasMes)}</p>
           {cuotasMes > 0 && (
@@ -643,7 +642,7 @@ export default function DeudasPage() {
           )}
         </div>
         <div className="glass-card p-3 animate-enter" style={{ animationDelay: '0.15s' }}>
-          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Pagos en 7 días<InfoTip size={11}>Cuántas deudas tienen un pago en los próximos 7 días (o ya atrasado).</InfoTip></p>
+          <p className="text-[11px] uppercase tracking-wider font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Pagos en 7 días</p>
           <p className="text-sm font-semibold" style={{ color: vencenProximo > 0 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
             {vencenProximo > 0 ? `${vencenProximo} deuda${vencenProximo > 1 ? 's' : ''}` : 'Al día ✓'}
           </p>
@@ -1100,7 +1099,7 @@ export default function DeudasPage() {
                               <span className="block text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
                                 Etiquetas
                               </span>
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                              <div className="ff-autogrid">
                                 <span className="inline-flex items-center justify-center h-7 px-2.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide leading-none"
                                   style={{
                                     background: `color-mix(in srgb, ${cfg.color} 12%, transparent)`, color: cfg.color,
@@ -1136,7 +1135,7 @@ export default function DeudasPage() {
 
                             {/* Más acciones */}
                             <div>
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                              <div className="ff-autogrid">
                                 <AccionBtn icon={ArrowUpRight}
                                   onClick={() => abrirPago(d, movsDeuda, esMeDeben)}
                                   bg="color-mix(in srgb, var(--accent-green) 8%, transparent)" color="var(--accent-green)">

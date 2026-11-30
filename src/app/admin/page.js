@@ -115,7 +115,7 @@ export default function AdminPage() {
         <div>
           <h1
             className="text-3xl"
-            style={{ color: 'var(--text-primary)', fontFamily: 'DM Serif Display, Georgia, serif' }}
+            style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-serif), Georgia, serif' }}
           >
             Panel de Admin
           </h1>
@@ -145,7 +145,7 @@ export default function AdminPage() {
             <div>
               <h2
                 className="text-xl leading-tight"
-                style={{ color: 'var(--text-primary)', fontFamily: 'DM Serif Display, Georgia, serif' }}
+                style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-serif), Georgia, serif' }}
               >
                 Panel Familiar
               </h2>
@@ -298,7 +298,7 @@ export default function AdminPage() {
             <div>
               <h2
                 className="text-xl leading-tight"
-                style={{ color: 'var(--text-primary)', fontFamily: 'DM Serif Display, Georgia, serif' }}
+                style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-serif), Georgia, serif' }}
               >
                 Invitar Miembro
               </h2>
