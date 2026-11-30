@@ -17,7 +17,7 @@ import { useTheme, getThemeColors } from '@/lib/themes'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas, capitalVivo } from './useDeudas'
+import { useDeudas, calcularCuotaFrances, esFrances, generarTablaAmortizacion, resumenLetras, calcularEstadisticas, capitalVivo, totalPrestamo } from './useDeudas'
 import DatePicker from '@/components/temaCalendario/DatePicker'
 import HistorialDeudas from './HistorialDeudas'
 import EmojiTile from '@/components/ui/EmojiTile'
@@ -148,38 +148,57 @@ function MasOpciones({ children }) {
  */
 function YaPagado({ form, setForm, cuota, total, conCuotas, formatCurrency }) {
   const n = parseInt(form.cuotas_previas) || 0
+  // Casilla "Ya he abonado algo": los campos solo aparecen al marcarla
+  const [marcado, setMarcado] = useState(!!(form.abono_previo || form.cuotas_previas))
   const [otroImporte, setOtroImporte] = useState(!!form.abono_previo)
   const calculado = conCuotas && n > 0 ? cuota * n : 0
   const abono = parseFloat(String(form.abono_previo || '').replace(',', '.')) || calculado
+  function cambiar(v) {
+    setMarcado(v)
+    // Al desmarcar se borra lo escrito, para no guardar un abono por error
+    if (!v) { setOtroImporte(false); setForm(p => ({ ...p, abono_previo: '', cuotas_previas: '' })) }
+  }
   return (
-    <div className="p-3 rounded-2xl space-y-2" style={{ background: 'var(--bg-secondary)', border: '1px dashed var(--border-glass)' }}>
-      <p className="text-[12px] font-semibold flex items-center" style={{ color: 'var(--text-secondary)' }}>
-        ¿Ya habías pagado algo antes de usar la app?
-        <InfoTip>Se descuenta de lo que debes, pero no cuenta como gasto de este mes (ese dinero ya salió antes).</InfoTip>
-      </p>
-      {conCuotas && (
-        <div>
-          <Etiqueta>¿Cuántas cuotas ya pagaste?</Etiqueta>
-          <input className="ff-input" type="number" min="0" placeholder="0"
-            value={form.cuotas_previas || ''} onChange={e => setForm(p => ({ ...p, cuotas_previas: e.target.value }))} />
+    <div className="rounded-2xl" style={{
+      background: marcado ? 'var(--bg-secondary)' : 'transparent',
+      border: `1px ${marcado ? 'solid' : 'dashed'} var(--border-glass)`,
+    }}>
+      <label className="flex items-center gap-3 px-3.5 h-12 cursor-pointer select-none">
+        <input type="checkbox" checked={marcado} onChange={e => cambiar(e.target.checked)}
+          className="w-[18px] h-[18px] flex-shrink-0" style={{ accentColor: 'var(--accent-main)' }} />
+        <span className="flex items-center text-[13px] font-semibold leading-normal" style={{ color: 'var(--text-primary)' }}>
+          Ya he abonado algo
+          <InfoTip>Si ya pagaste parte de esta deuda antes de apuntarla, márcalo. Se descuenta de lo que debes, pero no cuenta como gasto de este mes (ese dinero ya salió antes).</InfoTip>
+        </span>
+      </label>
+      {marcado && (
+        <div className="px-3.5 pb-3.5 space-y-2">
+          {conCuotas && (
+            <div>
+              <Etiqueta>¿Cuántas cuotas ya pagaste?</Etiqueta>
+              <input className="ff-input" type="number" min="0" placeholder="0" autoFocus
+                value={form.cuotas_previas || ''} onChange={e => setForm(p => ({ ...p, cuotas_previas: e.target.value }))} />
+            </div>
+          )}
+          {(!conCuotas || otroImporte) ? (
+            <div>
+              <Etiqueta>{conCuotas ? 'Importe que pagaste en total' : '¿Cuánto pagaste ya?'}</Etiqueta>
+              <input className="ff-input" type="number" step="0.01" min="0" placeholder={calculado ? calculado.toFixed(2) : '0.00'}
+                autoFocus={!conCuotas}
+                value={form.abono_previo || ''} onChange={e => setForm(p => ({ ...p, abono_previo: e.target.value }))} />
+            </div>
+          ) : n > 0 && (
+            <button type="button" onClick={() => setOtroImporte(true)}
+              className="text-[12px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+              ¿Pagaste otro importe? Escríbelo
+            </button>
+          )}
+          {abono > 0 && total > 0 && (
+            <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+              Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b> · te quedará <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(Math.max(0, total - abono))}</b>
+            </p>
+          )}
         </div>
-      )}
-      {(!conCuotas || otroImporte) ? (
-        <div>
-          <Etiqueta>{conCuotas ? 'Importe que pagaste en total' : '¿Cuánto pagaste ya?'}</Etiqueta>
-          <input className="ff-input" type="number" step="0.01" min="0" placeholder={calculado ? calculado.toFixed(2) : '0.00'}
-            value={form.abono_previo || ''} onChange={e => setForm(p => ({ ...p, abono_previo: e.target.value }))} />
-        </div>
-      ) : n > 0 && (
-        <button type="button" onClick={() => setOtroImporte(true)}
-          className="text-[11px] font-semibold" style={{ color: 'var(--accent-main)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-          ¿Pagaste otro importe? Escríbelo
-        </button>
-      )}
-      {abono > 0 && total > 0 && (
-        <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-          Ya pagado <b>{formatCurrency(Math.min(abono, total))}</b> · te quedará <b style={{ color: 'var(--accent-rose)' }}>{formatCurrency(Math.max(0, total - abono))}</b>
-        </p>
       )}
     </div>
   )
@@ -324,7 +343,7 @@ export default function DeudasPage() {
       const capital = num(formPrestamo.capital), n = formPrestamo.plazo_libre ? 0 : (parseInt(formPrestamo.plazo_meses) || 0)
       const tasa = formPrestamo.tiene_interes ? tasaAnualEfectiva(formPrestamo.tasa_interes, formPrestamo.periodo_tasa) : 0
       const cuota = num(formPrestamo.cuota_contrato) || (n ? calcularCuotaFrances(capital, tasa, n) : 0)
-      return { cuota, total: n ? cuota * n : capital }
+      return { cuota, total: n ? totalPrestamo(capital, cuota, n, tasa) : capital }
     }
     const letra = num(formCuota.monto), n = parseInt(formCuota.num_cuotas) || 0
     return { cuota: letra, total: n ? letra * n : letra }
@@ -1772,7 +1791,7 @@ export default function DeudasPage() {
                   : 0
                 const cuotaContrato = parseFloat(formPrestamo.cuota_contrato) || 0
                 const cuota = cuotaContrato > 0 ? cuotaContrato : calcularCuotaFrances(capital, tasaAnual, meses)
-                const totalAPagar = cuota * meses
+                const totalAPagar = totalPrestamo(capital, cuota, meses, tasaAnual)
                 const interesTotal = Math.max(0, totalAPagar - capital)
                 return (
                   <div className="rounded-xl overflow-hidden text-[12px]"

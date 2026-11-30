@@ -29,9 +29,25 @@ export function calcularCuotaFrances(capital, tinAnual, meses) {
 
 export const esFrances = (d) => d?.sistema_amortizacion === 'frances'
 
-/** Total original a pagar (sin cargos extra): capital, o cuota × plazo en préstamos con TIN. */
+/**
+ * Total a pagar de un préstamo o compra a plazos.
+ * - Con intereses: cuota × meses (lo que de verdad se paga).
+ * - Sin intereses: lo prestado exacto. La cuota va redondeada (203,91 / 12 = 16,99) y
+ *   cuota × meses perdía céntimos (203,88); la última cuota ya se ajusta para cuadrar.
+ * - Si la cuota del contrato no sale del reparto (comisiones), también cuota × meses.
+ */
+export function totalPrestamo(capital, cuota, meses, tasa) {
+  const c = parseFloat(capital) || 0
+  if (!meses || !cuota) return c
+  const porCuotas = parseFloat((cuota * meses).toFixed(2))
+  if (tasa > 0) return porCuotas
+  // El redondeo de la cuota desvía como mucho medio céntimo por cuota; más que eso es cuota del contrato
+  return Math.abs(porCuotas - c) <= meses * 0.005 + 0.001 ? c : porCuotas
+}
+
+/** Total original a pagar (sin cargos extra). */
 export function baseTotalDeuda(d) {
-  if (esFrances(d) && d.plazo_meses && d.cuota) return parseFloat((d.cuota * d.plazo_meses).toFixed(2))
+  if (esFrances(d) && d.plazo_meses && d.cuota) return totalPrestamo(d.capital, d.cuota, d.plazo_meses, d.tasa_interes || d.tasa || 0)
   return d.capital || 0
 }
 
@@ -426,7 +442,7 @@ export function useDeudas() {
         ? parseFloat((cuotaContrato > 0 ? cuotaContrato : calcularCuotaFrances(capital, tasa, meses)).toFixed(2))
         : 0
       // Total a pagar = cuota × plazo (incluye intereses)
-      const total = meses ? parseFloat((cuota * meses).toFixed(2)) : capital
+      const total = meses ? totalPrestamo(capital, cuota, meses, tasa) : capital
       payload = {
         // Financiación (compras a plazos, coche, Klarna…) siempre es "debo"
         tipo_deuda: tipoSeleccionado, tipo: tipoSeleccionado === 'financiacion' ? 'debo' : f.tipo, emoji: f.emoji, nombre: f.nombre,
