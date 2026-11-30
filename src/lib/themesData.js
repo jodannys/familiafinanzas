@@ -9,7 +9,7 @@ export const THEMES = {
     name: 'Warm Linen',
     themeColor: '#F4EFE6',          // = --bg-primary → status bar integrada
     emoji: '🌾',
-    preview: ['#F4EFE6', '#DACBB8', '#A4684B', '#6B8068'],
+    preview: ['#F4EFE6', '#DDCCB8', '#A4684B', '#6B8068'],
     vars: {
       // Fondos
       '--bg-primary': '#F4EFE6',
@@ -17,9 +17,9 @@ export const THEMES = {
       '--bg-pattern': '',
       '--bg-pattern-size': '360px',
       // Tarjetas
-      '--bg-card': '#FAF7F2',
+     '--bg-card': '#FAF7F2',
       '--bg-dark-card': '#2C241E',
-      '--bg-plastic': '#DACBB8',     // base de las tarjetas de plástico (Mis Tarjetas)
+      '--bg-plastic': '#DDCCB8',     // base de las tarjetas de plástico (Mis Tarjetas)
       '--bg-glass': 'rgba(250,247,242,0.82)',   // vidrio cálido translúcido
       '--border-glass': 'rgba(120,100,82,0.16)',
       '--radius-xl': '28px',
