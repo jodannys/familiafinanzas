@@ -10,7 +10,7 @@ import {
   ArrowDownRight, ArrowUpRight, Calendar, Check, AlertCircle, Table2, GripVertical, ShoppingBag, Users, List
 } from 'lucide-react'
 import InfoTip from '@/components/ui/InfoTip'
-import { fechaHoy, proximaLetra, letraCubierta, cuotaVigente, tieneLetraEnMes, fechaLetraEnMes, planLetras, esDeudaLibre, rangoLetras } from '@/lib/utils'
+import { fechaHoy, mesQueCubrePago, proximaLetra, letraCubierta, cuotaVigente, tieneLetraEnMes, fechaLetraEnMes, planLetras, esDeudaLibre, rangoLetras } from '@/lib/utils'
 import { useFormatCurrency } from '@/lib/useFormatCurrency'
 import { useQuien } from '@/lib/useQuien'
 import { useTheme, getThemeColors } from '@/lib/themes'
@@ -78,6 +78,24 @@ const OPCIONES_NUEVA = [
   { key: 'debo', label: 'Préstamo o compra a plazos', desc: 'Banco, coche, Klarna, un amigo que te prestó…', icon: Landmark, color: 'var(--accent-rose)' },
   { key: 'medeben', label: 'Le presté dinero a alguien', desc: 'Dinero que te tienen que devolver', icon: HandCoins, color: 'var(--accent-green)' },
 ]
+// Botón principal de la tarjeta: color principal del tema (nunca negro fijo)
+const BTN_PRINCIPAL = {
+  background: 'color-mix(in srgb, var(--accent-main) 14%, transparent)',
+  color: 'var(--accent-main)',
+  border: '1px solid color-mix(in srgb, var(--accent-main) 30%, transparent)',
+}
+// Clases escritas completas para que Tailwind las genere
+const GRID_PC = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' }
+const SPAN_MOVIL = { 1: 'col-span-1', 2: 'col-span-2' }
+const SPAN_PC = { 1: 'md:col-span-1', 2: 'md:col-span-2', 3: 'md:col-span-3', 4: 'md:col-span-4' }
+
+// Trozos de la barra de cuotas (solo colores del tema)
+const SEGMENTO = {
+  pagada: { color: 'var(--accent-green)', texto: 'pagada' },
+  proxima: { color: 'var(--accent-terra)', texto: 'la próxima' },
+  atrasada: { color: 'var(--accent-rose)', texto: 'atrasada' },
+  pendiente: { color: 'var(--progress-track)', texto: 'por pagar' },
+}
 const esTipoPrestamo = (t) => t === 'prestamo' || t === 'financiacion'
 const CATEGORIA_LABEL = { basicos: 'Básicos', deseo: 'Estilo de vida' }
 
@@ -86,7 +104,7 @@ function AccionBtn({ onClick, bg, color, icon: Icon, children, disabled, activo 
   return (
     <button type="button" disabled={disabled}
       onClick={e => { e.stopPropagation(); onClick() }}
-      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-40"
+      className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-95 disabled:opacity-40"
       style={{ background: bg, color, outline: activo ? `1.5px solid ${color}` : 'none' }}>
       {Icon && <Icon size={13} strokeWidth={2.5} />}
       {children}
@@ -413,6 +431,16 @@ export default function DeudasPage() {
       setModalDeuda(false)
       setEditandoId(null)
     }
+  }
+
+  /** Abre la ventana de "+ Pago" / "+ Cobro" con la cuota actual ya puesta */
+  function abrirPago(d, movsD, esMeDeben) {
+    setModalMov(d.id)
+    setFormMov({
+      tipo: 'pago', descripcion: esMeDeben ? `Cobro ${d.nombre}` : `Pago ${d.nombre}`,
+      monto: String(Math.min(cuotaVigente(d, movsD) || d.pendiente || 0, d.pendiente || Infinity) || ''),
+      fecha: fechaHoy(),
+    })
   }
 
   // Antes de pagar se confirma el importe (antes se registraba sin preguntar)
@@ -876,246 +904,338 @@ export default function DeudasPage() {
                 const tieneInteres = (d.tasa_interes || d.tasa || 0) > 0
                 const tablaAmort = isTabla ? generarTablaAmortizacion(d, movsDeuda) : []
 
+                // Barra por cuotas: un trozo por cada cuota (hasta 36; con más, barra continua)
+                const plan = d.plazo_meses ? planLetras(d, movsDeuda) : null
+                const hayCalendario = plan && Number.isFinite(plan.start)
+                const idxHoy = año * 12 + (mes - 1)
+                const segmentos = d.plazo_meses > 0 && d.plazo_meses <= 36 ? (() => {
+                  let marcada = false
+                  return Array.from({ length: d.plazo_meses }, (_, j) => {
+                    const k = hayCalendario ? plan.start + j : null
+                    const pagadaSeg = hayCalendario ? plan.cubiertas.has(k) : j < cuotasPagadas
+                    let estado = pagadaSeg ? 'pagada' : 'pendiente'
+                    if (!pagadaSeg && hayCalendario && k < idxHoy) estado = 'atrasada'
+                    else if (!pagadaSeg && !marcada) { estado = 'proxima'; marcada = true }
+                    return { estado, label: hayCalendario ? `${String((k % 12) + 1).padStart(2, '0')}/${Math.floor(k / 12)}` : '' }
+                  })
+                })() : null
+                // Botón principal: pagar la cuota del mes (y qué número de cuota es)
+                const puedePagarMes = ((esCuota || (esTipoPrestamo(d.tipo_deuda) && d.cuota > 0) || (d.tipo_deuda === 'tarjeta' && d.cuota > 0)) || (esMeDeben && (d.pendiente || 0) > 0)) && d.estado !== 'pagada'
+                const proxNumero = (() => {
+                  if (!hayCalendario) return null
+                  const obj = d.dia_corte ? mesQueCubrePago(d, movsDeuda, fechaHoy()) : { mes, año }
+                  const n = obj.año * 12 + (obj.mes - 1) - plan.start + 1
+                  return n >= 1 && n <= d.plazo_meses ? n : null
+                })()
+
                 return (
                   <SortableItem key={d.id} id={d.id}>
                     {(dragListeners, isDragging) => (
                       <Card
-                        className="animate-enter overflow-hidden cursor-pointer select-none"
-                        style={{ animationDelay: `${i * 0.04}s`, padding: '14px 16px', opacity: isDragging ? 0.45 : 1 }}
+                        className="animate-enter relative overflow-hidden cursor-pointer select-none"
+                        style={{ animationDelay: `${i * 0.04}s`, padding: 18, borderRadius: 26, opacity: isDragging ? 0.45 : 1 }}
                         onClick={() => setCardActiva(isActiva ? null : d.id)}>
 
-                        {/* ── FILA PRINCIPAL ── */}
-                        <div className="flex items-start gap-2.5 mb-2.5">
+                        {/* Brillo superior sutil (color del tema) */}
+                        <div className="pointer-events-none absolute inset-x-0 top-0 h-px"
+                          style={{ background: 'linear-gradient(90deg, transparent, var(--border-glass), transparent)' }} />
 
-                          {/* Emoji */}
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0 mt-0.5"
-                            style={{ background: `${d.color || cfg.color}18` }}>
-                            <span>{d.emoji}</span>
+                        {/* ── FILA SUPERIOR: identidad + pendiente + asa (todo centrado en la misma línea) ── */}
+                        <div className="flex items-center gap-3">
+                          <div className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl flex-shrink-0"
+                            style={{
+                              background: `color-mix(in srgb, ${d.color || cfg.color} 14%, transparent)`,
+                              border: `1px solid color-mix(in srgb, ${d.color || cfg.color} 25%, transparent)`,
+                            }}>
+                            <span className="leading-none">{d.emoji}</span>
                           </div>
-
-                          {/* Nombre + badges */}
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold truncate text-sm leading-tight" style={{ color: 'var(--text-primary)' }}>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-base font-semibold tracking-tight truncate leading-tight" style={{ color: 'var(--text-primary)' }}>
                               {d.nombre}
                             </p>
-                            {montoOriginal > 0 && (
-                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                  {esMeDeben ? 'Prestado' : 'Total'}: <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>{formatCurrency(totalConInteres)}</span>
-                                </span>
-                                {pagado > 0 && (
-                                  <>
-                                    <span style={{ color: 'var(--border-glass)' }}>·</span>
-                                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                      {esMeDeben ? 'Cobrado' : 'Pagado'}: <span className="font-semibold" style={{ color: 'var(--accent-green)' }}>{formatCurrency(pagado)}</span>
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                            {/* Badges: tipo · dirección · categoría · responsable */}
-                            <div className="flex items-center gap-1 flex-wrap mt-1">
-                              <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full"
-                                style={{ background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`, color: cfg.color }}>
-                                {cfg.label}
-                              </span>
-                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                                style={{
-                                  background: esMeDeben
-                                    ? 'color-mix(in srgb, var(--accent-green) 12%, transparent)'
-                                    : 'color-mix(in srgb, var(--accent-rose) 12%, transparent)',
-                                  color: esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)',
-                                }}>
-                                {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
-                              </span>
-                              {d.categoria && !esMeDeben && (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                                  style={{ background: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
-                                  {CATEGORIA_LABEL[d.categoria] || d.categoria}
-                                </span>
-                              )}
-                              {hayVariosMiembros && d.quien && d.quien !== 'Ambos' && (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                                  style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
-                                  👤 {d.quien}
-                                </span>
-                              )}
-                            </div>
-                            {/* Estado de la letra: un solo indicador */}
-                            {estadoLetra && d.estado !== 'pagada' && (
-                              <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-1"
-                                style={{ background: estadoLetra.bg, color: estadoLetra.color }}>
-                                {estadoLetra.label}
-                              </span>
-                            )}
-                          </div> {/* ← cierra flex-1 min-w-0 */}
-
-                          {/* Precio derecho */}
-                          <div className="text-right flex-shrink-0">
-                            <p className="text-base font-semibold tabular-nums"
-                              style={{ color: d.color || cfg.color, letterSpacing: '-0.02em' }}>
-                              {formatCurrency(pendienteMostrado)}
+                            <p className="text-[12px] font-medium mt-0.5 truncate leading-tight" style={{ color: 'var(--text-muted)' }}>
+                              {cfg.label} · {esMeDeben ? 'Me deben' : 'Debo'}
+                              {hayVariosMiembros && d.quien && d.quien !== 'Ambos' ? ` · ${d.quien}` : ''}
                             </p>
-                            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              {esMeDeben ? 'por cobrar' : 'pendiente'}
-                            </p>
-                            {cuotaMes > 0 && (
-                              <p className="text-[11px] font-semibold mt-0.5 tabular-nums"
-                                style={{ color: 'var(--text-muted)' }}>
-                                {formatCurrency(cuotaMes)}/mes
-                              </p>
-                            )}
                           </div>
-
-                          {/* Grip drag */}
+                          {/* Importe: en PC a la derecha, en la misma línea */}
+                          <div className="hidden md:flex flex-col items-end justify-center flex-shrink-0">
+                            <span className="text-2xl font-bold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
+                              {formatCurrency(pendienteMostrado)}
+                            </span>
+                            <span className="text-[11px] font-medium leading-none mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                              {esMeDeben ? 'por cobrar' : 'pendiente'}
+                            </span>
+                          </div>
+                          {/* Arrastrar para ordenar: siempre en el borde derecho */}
                           <button
                             {...dragListeners}
                             onClick={e => e.stopPropagation()}
-                            style={{
-                              touchAction: 'none', cursor: 'grab',
-                              background: 'none', border: 'none', padding: 4,
-                              color: 'var(--text-muted)', opacity: 0.35, flexShrink: 0,
-                              display: 'flex', alignItems: 'center', alignSelf: 'center',
-                            }}>
-                            <GripVertical size={14} />
+                            aria-label="Arrastrar para ordenar"
+                            className="w-6 h-11 flex items-center justify-center flex-shrink-0 -mr-1.5"
+                            style={{ touchAction: 'none', cursor: 'grab', background: 'none', border: 'none', padding: 0, color: 'var(--text-muted)', opacity: 0.45 }}>
+                            <GripVertical size={16} />
                           </button>
-
-                        </div> {/* ← cierra flex items-start gap-2.5 mb-2.5 */}
-
-                        {/* ── BARRA DE PROGRESO ── */}
-                        {tieneProgreso && (
-                          <div className="mb-1.5">
-                            <ProgressBar value={pagado} max={totalConInteres} color={d.color || cfg.color} />
-                            <div className="flex justify-between mt-1">
-                              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                                {pct}% {esMeDeben ? 'cobrado' : 'pagado'}
-                              </span>
-                              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                                {formatCurrency(pendienteMostrado)} {esMeDeben ? 'por cobrar' : 'restante'}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* ── CUOTAS / DÍA PAGO ── */}
-                        <div className="flex items-center gap-2 flex-wrap mt-1">
-                          {d.plazo_meses && (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              {cuotasPagadas}/{d.plazo_meses} cuotas
-                            </span>
-                          )}
-                          {d.tasa_interes > 0 && (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              Interés {d.tasa_interes}% al año
-                              <InfoTip size={10}>Lo que te cobran por el préstamo cada año. En el contrato suele aparecer como «TIN».</InfoTip>
-                            </span>
-                          )}
-                          {cancelarHoy != null && cancelarHoy < pendienteMostrado - 0.01 && (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              Para cancelarlo hoy ≈ <b style={{ color: 'var(--text-secondary)' }}>{formatCurrency(cancelarHoy)}</b>
-                              <InfoTip size={10}>Si lo pagas todo de una vez hoy, no pagas los intereses de los meses que faltan. Es una estimación: el importe exacto te lo da el banco.</InfoTip>
-                            </span>
-                          )}
-                          {!d.plazo_meses && esTipoPrestamo(d.tipo_deuda) && (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Sin fecha fija</span>
-                          )}
-                          {d.dia_pago && !prox?.fecha && (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              {esMeDeben ? 'Cobro' : 'Pago'} día {d.dia_pago}
-                            </span>
-                          )}
-                          {d.estado === 'pagada' && (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                              style={{
-                                background: 'color-mix(in srgb, var(--accent-green) 10%, transparent)',
-                                color: 'var(--accent-green)',
-                              }}>
-                              {esMeDeben ? '¡Cobrada!' : '¡Saldada!'}
-                            </span>
-                          )}
+                        </div>
+                        {/* Importe: en el móvil, fila propia con etiqueta e importe centrados */}
+                        <div className="md:hidden flex items-center justify-between mt-3 pt-3 border-t"
+                          style={{ borderColor: 'var(--border-glass)' }}>
+                          <span className="text-[12px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
+                            {esMeDeben ? 'Por cobrar' : 'Pendiente'}
+                          </span>
+                          <span className="text-2xl font-bold tracking-tight tabular-nums leading-none" style={{ color: 'var(--text-primary)' }}>
+                            {formatCurrency(pendienteMostrado)}
+                          </span>
                         </div>
 
-                        {/* ── BOTONES DE ACCIÓN (con texto) ── */}
-                        <div className={`transition-all duration-200 overflow-hidden ${isActiva ? 'max-h-60 opacity-100 mt-3 pt-3 border-t' : 'max-h-0 opacity-0'}`}
+                        {/* ── BLOQUE CENTRAL: progreso por cuotas ── */}
+                        <div className="mt-4 p-3.5 rounded-2xl"
+                          style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-glass)' }}>
+                          {tieneProgreso && (
+                            <>
+                              <div className="flex items-center justify-between text-[12px] mb-2.5">
+                                <span className="font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                                  {d.plazo_meses
+                                    ? `${cuotasPagadas} de ${d.plazo_meses} cuotas ${esMeDeben ? 'cobradas' : 'pagadas'}`
+                                    : `${esMeDeben ? 'Cobrado' : 'Pagado'} ${formatCurrency(pagado)} de ${formatCurrency(totalConInteres)}`}
+                                </span>
+                                <span className="font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{pct}%</span>
+                              </div>
+                              {segmentos ? (
+                                <div className="grid gap-1.5 h-2.5" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
+                                  style={{ gridTemplateColumns: `repeat(${segmentos.length}, minmax(0, 1fr))` }}>
+                                  {segmentos.map((sg, j) => (
+                                    <div key={j} title={`Cuota ${j + 1}${sg.label ? ` (${sg.label})` : ''}: ${SEGMENTO[sg.estado].texto}`}
+                                      className={`h-full rounded-full transition-all duration-500 ${sg.estado === 'proxima' ? 'animate-pulse' : ''}`}
+                                      style={{ background: SEGMENTO[sg.estado].color }} />
+                                  ))}
+                                </div>
+                              ) : (
+                                <ProgressBar value={pagado} max={totalConInteres} color={d.color || cfg.color} className="!h-2.5" />
+                              )}
+                            </>
+                          )}
+                          <div className={`flex items-center justify-between gap-2 min-h-[26px] ${tieneProgreso ? 'mt-3' : ''}`}>
+                            {d.estado === 'pagada' ? (
+                              <span className="inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-lg text-[11px] font-semibold leading-none min-w-0"
+                                style={{
+                                  background: 'color-mix(in srgb, var(--accent-green) 10%, transparent)',
+                                  color: 'var(--accent-green)',
+                                  border: '1px solid color-mix(in srgb, var(--accent-green) 22%, transparent)',
+                                }}>
+                                {esMeDeben ? '¡Cobrada!' : '¡Saldada!'}
+                              </span>
+                            ) : estadoLetra ? (
+                              <span className="inline-flex items-center h-[26px] px-2.5 rounded-lg text-[11px] font-semibold leading-none min-w-0 truncate"
+                                style={{
+                                  background: estadoLetra.bg, color: estadoLetra.color,
+                                  border: `1px solid color-mix(in srgb, ${estadoLetra.color} 22%, transparent)`,
+                                }}>
+                                {estadoLetra.label}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                                {!d.plazo_meses && esTipoPrestamo(d.tipo_deuda) ? 'Sin fecha fija' : ''}
+                                {d.dia_pago ? `${!d.plazo_meses && esTipoPrestamo(d.tipo_deuda) ? ' · ' : ''}${esMeDeben ? 'Cobro' : 'Pago'} día ${d.dia_pago}` : ''}
+                              </span>
+                            )}
+                            {cuotaMes > 0 && (
+                              <span className="text-[11px] font-medium tabular-nums leading-none flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
+                                {formatCurrency(cuotaMes)}/mes
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* ── DETALLES (desplegable): cifras, etiquetas y más acciones ── */}
+                        <div className={`transition-all duration-300 overflow-hidden ${isActiva ? 'max-h-[900px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                          <div className="pt-4 mt-4 border-t space-y-4" style={{ borderColor: 'var(--border-glass)' }}>
+
+                            {/* Cifras: 2 columnas en móvil, 4 en escritorio */}
+                            {(() => {
+                              const celdas = [
+                                { l: esMeDeben ? 'Prestado' : 'Total a pagar', v: formatCurrency(totalConInteres) },
+                                { l: esMeDeben ? 'Cobrado' : 'Pagado', v: formatCurrency(pagado), color: 'var(--accent-green)' },
+                                cuotaMes > 0
+                                  ? { l: 'Cuota al mes', v: `${formatCurrency(cuotaMes)}/mes` }
+                                  : { l: 'Cuota al mes', v: 'Sin fecha fija' },
+                                ...(d.tasa_interes > 0 ? [{
+                                  l: 'Interés al año', v: `${d.tasa_interes}%`,
+                                  info: 'Lo que te cobran por el préstamo cada año. En el contrato suele aparecer como «TIN».',
+                                }] : []),
+                                ...(cancelarHoy != null && cancelarHoy < pendienteMostrado - 0.01 ? [{
+                                  l: 'Para cancelarlo hoy', v: `≈ ${formatCurrency(cancelarHoy)}`,
+                                  info: 'Si lo pagas todo de una vez hoy, no pagas los intereses de los meses que faltan. Es una estimación: el importe exacto te lo da el banco.',
+                                }] : []),
+                                ...(d.dia_pago ? [{ l: esMeDeben ? 'Día de cobro' : 'Día de pago', v: `Día ${d.dia_pago}` }] : []),
+                              ]
+                              // Columnas en PC: 2, 3 o 4 según cuántas cifras haya, para que no queden huecos
+                              const n = celdas.length
+                              const colsPc = n <= 4 ? n : 3
+                              const sobraMovil = n % 2 ? 2 : 1
+                              const sobraPc = n % colsPc ? colsPc - (n % colsPc) + 1 : 1
+                              return (
+                                <div className={`grid grid-cols-2 ${GRID_PC[colsPc]} gap-px rounded-2xl overflow-hidden`}
+                                  style={{ background: 'var(--border-glass)', border: '1px solid var(--border-glass)' }}>
+                                  {celdas.map((c, j) => (
+                                    <div key={c.l}
+                                      className={`p-3.5 flex flex-col justify-center min-h-[64px] ${j === n - 1 ? `${SPAN_MOVIL[sobraMovil]} ${SPAN_PC[sobraPc]}` : ''}`}
+                                      style={{ background: 'var(--bg-card)' }}>
+                                      <span className="flex items-center h-4 text-[10px] font-semibold uppercase tracking-wider leading-none" style={{ color: 'var(--text-muted)' }}>
+                                        {c.l}{c.info && <InfoTip size={10}>{c.info}</InfoTip>}
+                                      </span>
+                                      <span className="text-sm font-bold tabular-nums mt-1.5 leading-none" style={{ color: c.color || 'var(--text-primary)' }}>
+                                        {c.v}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )
+                            })()}
+
+                            {/* Etiquetas: tipo · dirección · categoría · responsable */}
+                            <div>
+                              <span className="block text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
+                                Etiquetas
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center h-7 px-2.5 rounded-lg text-[11px] font-semibold uppercase tracking-wide leading-none"
+                                  style={{
+                                    background: `color-mix(in srgb, ${cfg.color} 12%, transparent)`, color: cfg.color,
+                                    border: `1px solid color-mix(in srgb, ${cfg.color} 22%, transparent)`,
+                                  }}>
+                                  {cfg.label}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold leading-none"
+                                  style={{
+                                    background: `color-mix(in srgb, ${esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)'} 10%, transparent)`,
+                                    color: esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)',
+                                    border: `1px solid color-mix(in srgb, ${esMeDeben ? 'var(--accent-green)' : 'var(--accent-rose)'} 22%, transparent)`,
+                                  }}>
+                                  {esMeDeben ? '🤝 Me deben' : '💸 Debo'}
+                                </span>
+                                {d.categoria && !esMeDeben && (
+                                  <span className="inline-flex items-center h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
+                                    style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-glass)' }}>
+                                    {CATEGORIA_LABEL[d.categoria] || d.categoria}
+                                  </span>
+                                )}
+                                {hayVariosMiembros && d.quien && d.quien !== 'Ambos' && (
+                                  <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium leading-none"
+                                    style={{
+                                      background: 'color-mix(in srgb, var(--accent-blue) 10%, transparent)', color: 'var(--accent-blue)',
+                                      border: '1px solid color-mix(in srgb, var(--accent-blue) 22%, transparent)',
+                                    }}>
+                                    👤 {d.quien}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Más acciones */}
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <AccionBtn icon={ArrowUpRight}
+                                  onClick={() => abrirPago(d, movsDeuda, esMeDeben)}
+                                  bg="color-mix(in srgb, var(--accent-green) 8%, transparent)" color="var(--accent-green)">
+                                  {esMeDeben ? '+ Cobro' : '+ Pago'}
+                                </AccionBtn>
+                                <AccionBtn icon={ArrowDownRight}
+                                  onClick={() => {
+                                    setModalMov(d.id)
+                                    setFormMov({ tipo: 'cargo', descripcion: '', monto: '', fecha: fechaHoy() })
+                                  }}
+                                  bg={esMeDeben ? 'color-mix(in srgb, var(--accent-blue) 10%, transparent)' : 'color-mix(in srgb, var(--accent-rose) 10%, transparent)'}
+                                  color={esMeDeben ? 'var(--accent-blue)' : 'var(--accent-rose)'}>
+                                  {esMeDeben ? 'Presté más' : 'Añadir deuda'}
+                                </AccionBtn>
+                                <AccionBtn icon={List} activo={isExp}
+                                  onClick={() => {
+                                    const nuevoExp = isExp ? null : d.id
+                                    setExpandido(nuevoExp)
+                                    if (nuevoExp) setTablaVisible(null)
+                                  }}
+                                  bg="var(--bg-secondary)" color={isExp ? 'var(--accent-blue)' : 'var(--text-secondary)'}>
+                                  Movimientos
+                                </AccionBtn>
+                                {d.plazo_meses > 0 && (
+                                  <AccionBtn icon={Table2} activo={isTabla}
+                                    onClick={() => {
+                                      const nuevaTabla = isTabla ? null : d.id
+                                      setTablaVisible(nuevaTabla)
+                                      if (nuevaTabla) setExpandido(null)
+                                    }}
+                                    bg="var(--bg-secondary)" color={isTabla ? 'var(--accent-violet)' : 'var(--text-secondary)'}>
+                                    Cuotas mes a mes
+                                  </AccionBtn>
+                                )}
+                                <AccionBtn icon={MoreHorizontal} activo={menuDeuda === d.id}
+                                  onClick={() => setMenuDeuda(menuDeuda === d.id ? null : d.id)}
+                                  bg="var(--bg-secondary)" color="var(--text-secondary)">
+                                  Más
+                                </AccionBtn>
+                              </div>
+                              {menuDeuda === d.id && (
+                                <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                                  {d.telefono && (
+                                    <AccionBtn icon={MessageCircle}
+                                      onClick={() => {
+                                        const phone = d.telefono.replace(/\D/g, '')
+                                        const monto = formatCurrency(Math.min(cuotaMes || d.pendiente || 0, d.pendiente || Infinity))
+                                        const msg = esMeDeben
+                                          ? `Hola! 👋 Te recuerdo el pago de *${d.nombre}* por *${monto}*. ¡Gracias! 🙏`
+                                          : `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
+                                        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
+                                      }}
+                                      bg="color-mix(in srgb, var(--accent-green) 10%, transparent)" color="var(--accent-green)">
+                                      {esMeDeben ? 'Recordar por WhatsApp' : 'Avisar por WhatsApp'}
+                                    </AccionBtn>
+                                  )}
+                                  <AccionBtn icon={Pencil} onClick={() => { setMenuDeuda(null); abrirEdicion(d) }}
+                                    bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)" color="var(--accent-blue)">
+                                    Editar
+                                  </AccionBtn>
+                                  <AccionBtn icon={Trash2} onClick={() => { setMenuDeuda(null); handleDeleteDeuda(d.id) }}
+                                    bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)" color="var(--accent-rose)">
+                                    Eliminar
+                                  </AccionBtn>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* ── BARRA INFERIOR: Detalles + acción principal (misma altura, color del tema) ── */}
+                        <div className="mt-4 pt-3.5 border-t flex items-center justify-between gap-2"
                           style={{ borderColor: 'var(--border-glass)' }}>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {((esCuota || (esTipoPrestamo(d.tipo_deuda) && d.cuota > 0) || (d.tipo_deuda === 'tarjeta' && d.cuota > 0)) || (esMeDeben && (d.pendiente || 0) > 0)) && d.estado !== 'pagada' && (
-                              <AccionBtn icon={Check} disabled={saving || pagadaEsteMes}
-                                onClick={() => handleMarcarPagada(d)}
-                                bg="color-mix(in srgb, var(--accent-green) 14%, transparent)" color="var(--accent-green)">
+                          <button type="button"
+                            onClick={e => { e.stopPropagation(); setCardActiva(isActiva ? null : d.id) }}
+                            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[12px] font-semibold leading-none transition-colors flex-shrink-0"
+                            style={{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-glass)' }}>
+                            Detalles
+                            <ChevronDown size={14} className="transition-transform duration-200"
+                              style={{ transform: isActiva ? 'rotate(180deg)' : 'none', color: 'var(--text-muted)' }} />
+                          </button>
+                          {puedePagarMes ? (
+                            <button type="button" disabled={saving || pagadaEsteMes}
+                              onClick={e => { e.stopPropagation(); handleMarcarPagada(d) }}
+                              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97] disabled:opacity-50 flex-shrink-0 max-w-[60%]"
+                              style={BTN_PRINCIPAL}>
+                              <Check size={14} strokeWidth={2.75} className="flex-shrink-0" />
+                              <span className="truncate">
                                 {pagadaEsteMes
                                   ? (esMeDeben ? 'Cobrado este mes' : 'Pagado este mes')
-                                  : (esMeDeben ? 'Cobrar este mes' : 'Pagar este mes')}
-                              </AccionBtn>
-                            )}
-                            <AccionBtn icon={ArrowUpRight}
-                              onClick={() => {
-                                setModalMov(d.id)
-                                setFormMov({ tipo: 'pago', descripcion: esMeDeben ? `Cobro ${d.nombre}` : `Pago ${d.nombre}`, monto: String(Math.min(cuotaVigente(d, movsDeuda) || d.pendiente || 0, d.pendiente || Infinity) || ''), fecha: fechaHoy() })
-                              }}
-                              bg="color-mix(in srgb, var(--accent-green) 8%, transparent)" color="var(--accent-green)">
-                              {esMeDeben ? '+ Cobro' : '+ Pago'}
-                            </AccionBtn>
-                            <AccionBtn icon={ArrowDownRight}
-                              onClick={() => {
-                                setModalMov(d.id)
-                                setFormMov({ tipo: 'cargo', descripcion: '', monto: '', fecha: fechaHoy() })
-                              }}
-                              bg={esMeDeben ? 'color-mix(in srgb, var(--accent-blue) 10%, transparent)' : 'color-mix(in srgb, var(--accent-rose) 10%, transparent)'}
-                              color={esMeDeben ? 'var(--accent-blue)' : 'var(--accent-rose)'}>
-                              {esMeDeben ? 'Presté más' : 'Añadir deuda'}
-                            </AccionBtn>
-                            <AccionBtn icon={List} activo={isExp}
-                              onClick={() => {
-                                const nuevoExp = isExp ? null : d.id
-                                setExpandido(nuevoExp)
-                                if (nuevoExp) setTablaVisible(null)
-                              }}
-                              bg="var(--bg-secondary)" color={isExp ? 'var(--accent-blue)' : 'var(--text-secondary)'}>
-                              Movimientos
-                            </AccionBtn>
-                            {d.plazo_meses > 0 && (
-                              <AccionBtn icon={Table2} activo={isTabla}
-                                onClick={() => {
-                                  const nuevaTabla = isTabla ? null : d.id
-                                  setTablaVisible(nuevaTabla)
-                                  if (nuevaTabla) setExpandido(null)
-                                }}
-                                bg="var(--bg-secondary)" color={isTabla ? 'var(--accent-violet)' : 'var(--text-secondary)'}>
-                                Cuotas mes a mes
-                              </AccionBtn>
-                            )}
-                            <AccionBtn icon={MoreHorizontal} activo={menuDeuda === d.id}
-                              onClick={() => setMenuDeuda(menuDeuda === d.id ? null : d.id)}
-                              bg="var(--bg-secondary)" color="var(--text-secondary)">
-                              Más
-                            </AccionBtn>
-                          </div>
-                          {menuDeuda === d.id && (
-                            <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                              {d.telefono && (
-                                <AccionBtn icon={MessageCircle}
-                                  onClick={() => {
-                                    const phone = d.telefono.replace(/\D/g, '')
-                                    const monto = formatCurrency(Math.min(cuotaMes || d.pendiente || 0, d.pendiente || Infinity))
-                                    const msg = esMeDeben
-                                      ? `Hola! 👋 Te recuerdo el pago de *${d.nombre}* por *${monto}*. ¡Gracias! 🙏`
-                                      : `Hola! 👋 Te confirmo el pago de *${d.nombre}* por *${monto}*. ✅`
-                                    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank')
-                                  }}
-                                  bg="color-mix(in srgb, var(--accent-green) 10%, transparent)" color="var(--accent-green)">
-                                  {esMeDeben ? 'Recordar por WhatsApp' : 'Avisar por WhatsApp'}
-                                </AccionBtn>
-                              )}
-                              <AccionBtn icon={Pencil} onClick={() => { setMenuDeuda(null); abrirEdicion(d) }}
-                                bg="color-mix(in srgb, var(--accent-blue) 10%, transparent)" color="var(--accent-blue)">
-                                Editar
-                              </AccionBtn>
-                              <AccionBtn icon={Trash2} onClick={() => { setMenuDeuda(null); handleDeleteDeuda(d.id) }}
-                                bg="color-mix(in srgb, var(--accent-rose) 8%, transparent)" color="var(--accent-rose)">
-                                Eliminar
-                              </AccionBtn>
-                            </div>
+                                  : `${esMeDeben ? 'Cobrar' : 'Pagar'} ${proxNumero ? `cuota ${proxNumero}` : 'este mes'}`}
+                              </span>
+                            </button>
+                          ) : (
+                            <button type="button"
+                              onClick={e => { e.stopPropagation(); abrirPago(d, movsDeuda, esMeDeben) }}
+                              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-[12px] font-semibold leading-none transition-all active:scale-[0.97] flex-shrink-0 max-w-[60%]"
+                              style={BTN_PRINCIPAL}>
+                              <Plus size={14} strokeWidth={2.75} className="flex-shrink-0" />
+                              <span className="truncate">{esMeDeben ? 'Apuntar cobro' : 'Apuntar pago'}</span>
+                            </button>
                           )}
                         </div>
 
