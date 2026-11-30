@@ -1,16 +1,32 @@
 import './globals.css'
-import { Inter, DM_Serif_Display, Sacramento, Source_Sans_3 } from 'next/font/google'
+import localFont from 'next/font/local'
 import { ThemeProvider } from '@/lib/themes'
 import { THEMES } from '@/lib/themesData'
 import { CurrencyProvider } from '@/lib/CurrencyContext'
 
-// Fuentes con next/font: se descargan al compilar y se sirven desde la propia web.
-// Antes se cargaban con @import de Google Fonts en globals.css, que bloqueaba el
-// primer pintado (pantalla en blanco al recargar con poca cobertura).
-const inter = Inter({ subsets: ['latin'], weight: ['300', '400', '500', '600', '700'], variable: '--font-inter', display: 'swap' })
-const dmSerif = DM_Serif_Display({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-serif', display: 'swap' })
-const sacramento = Sacramento({ subsets: ['latin'], weight: '400', variable: '--font-script', display: 'swap' })
-const sourceSans = Source_Sans_3({ subsets: ['latin'], weight: ['800', '900'], style: ['italic'], variable: '--font-marca', display: 'swap' })
+// Fuentes guardadas en el propio proyecto (src/fonts, licencia OFL) y servidas desde la web.
+// - Antes: @import de Google Fonts en globals.css, que bloqueaba el primer pintado
+//   (pantalla en blanco al recargar con poca cobertura).
+// - No se usa next/font/google porque obliga a descargar de Google al compilar y en Vercel fallaba.
+const inter = localFont({
+  src: '../fonts/inter-normal-300-700.woff2', weight: '300 700', style: 'normal',
+  variable: '--font-inter', display: 'swap',
+})
+const dmSerif = localFont({
+  src: [
+    { path: '../fonts/dm-serif-display-normal-400.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/dm-serif-display-italic-400.woff2', weight: '400', style: 'italic' },
+  ],
+  variable: '--font-serif', display: 'swap',
+})
+const sacramento = localFont({
+  src: '../fonts/sacramento-normal-400.woff2', weight: '400', style: 'normal',
+  variable: '--font-script', display: 'swap',
+})
+const sourceSans = localFont({
+  src: '../fonts/source-sans-3-italic-800-900.woff2', weight: '800 900', style: 'italic',
+  variable: '--font-marca', display: 'swap', preload: false,
+})
 
 // Script que aplica el tema guardado antes del primer pintado (sin parpadeo).
 // Se genera desde themesData.js: todos los temas, incluidos los nuevos, entran solos.
